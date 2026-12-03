@@ -120,7 +120,7 @@ CREATE INDEX IF NOT EXISTS feed_sync_runs_source_started_idx
 DO $grant_feed_sync$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sentinelgrid_app') THEN
-    GRANT SELECT, INSERT, UPDATE ON TABLE feed_sync_runs TO sentinelgrid_app;
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE ON TABLE feed_sync_runs TO sentinelgrid_app';
   END IF;
 END
 $grant_feed_sync$;
