@@ -126,6 +126,7 @@ describe("Authentication HTTP routes", () => {
 
 
 describe("HTTP security boundary behavior", () => {
+  beforeEach(() => dbQuery.mockReset());
   it("rejects login passwords exceeding bcrypt's 72-byte limit", async () => {
     const response = await request(app).post("/api/auth/login").send({
       email: "user@example.invalid",
@@ -152,6 +153,17 @@ describe("HTTP security boundary behavior", () => {
     });
     expect(response.status).toBe(413);
     expect(response.body.error).toBe("Request body is too large.");
+  });
+
+  it("rate limits repeated login attempts", async () => {
+    dbQuery.mockResolvedValue({ rows: [], rowCount: 0 } as never);
+    const responses = await Promise.all(Array.from({ length: 12 }, () =>
+      request(app).post("/api/auth/login").send({
+        email: "rate-limit@example.invalid",
+        password: "incorrect-password-123",
+      }),
+    ));
+    expect(responses.some((response) => response.status === 429)).toBe(true);
   });
 
   it("returns 400 for malformed JSON without exposing parser details", async () => {
