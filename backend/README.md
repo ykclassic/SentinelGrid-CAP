@@ -13,16 +13,18 @@ The dedicated Neon project is PostgreSQL 17 with PostGIS 3.5.7. Use the separate
 1. Copy `.env.example` to `.env`.
 2. Configure database and demo seed variables.
 3. Generate a cryptographically random JWT secret of at least 32 bytes.
-4. Set `CORS_ORIGINS` to a comma-separated exact origin allowlist.
-5. Run `npm install`.
-6. Run `npm run typecheck`, `npm test`, and `npm run build`.
-7. Run `npm run db:migrate` and `npm run db:seed` using the migration/seed owner credential.
+4. Set the `DEMO_*` email/password variables only if you intend to run `npm run db:seed`; they are not required by the API server.
+5. Set `CORS_ORIGINS` to a comma-separated exact origin allowlist.
+6. Run `npm install`.
+7. Run `npm run typecheck`, `npm test`, and `npm run build`.
+8. Run `npm run db:migrate` and, if required, `npm run db:seed` using the migration/seed owner credential.
 
 ## Commands
 - `npm run dev` — development server with reload
 - `npm run build` — compile TypeScript to `dist/`
 - `npm start` — start compiled API
-- `npm test` — run Vitest tests
+- `npm test` — run mocked unit/security tests (no database writes)
+- `npm run test:integration` — run authentication integration tests against an isolated disposable PostgreSQL/PostGIS database
 - `npm run db:migrate` — apply database schema
 - `npm run db:seed` — seed demo identities and synthetic Exercise alerts
 
