@@ -24,7 +24,7 @@ export function startFeedScheduler(): ScheduledTask | null {
     }).catch((error: unknown) => {
       console.error("Scheduled USGS feed synchronization failed.", error instanceof Error ? error.message : "Unknown error");
     });
-  }, { timezone: "UTC", name: "sentinelgrid-usgs-feed-sync" });
+  }, { timezone: "UTC" });
 
   console.info(`Automated USGS feed ingestion scheduled with cron "${env.FEED_SYNC_CRON}" (UTC).`);
   return task;
