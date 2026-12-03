@@ -41,6 +41,7 @@ export interface CapAlertRecord {
 }
 
 const xmlEscape = (value: unknown): string => String(value ?? "")
+  .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, "")
   .replace(/&/g, "&amp;")
   .replace(/</g, "&lt;")
   .replace(/>/g, "&gt;")
