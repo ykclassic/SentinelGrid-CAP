@@ -32,7 +32,7 @@ function validPolygonCoordinates(value: unknown): boolean {
 function validMultiPolygonCoordinates(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0 && value.every(validPolygonCoordinates);
 }
-function hasInteriorRings(geometry: { type: "Polygon" | "MultiPolygon"; coordinates: unknown }): boolean {
+function hasInteriorRings(geometry: { type: "Polygon" | "MultiPolygon"; coordinates?: unknown }): boolean {
   if (!Array.isArray(geometry.coordinates)) return false;
   return geometry.type === "Polygon"
     ? geometry.coordinates.length > 1
