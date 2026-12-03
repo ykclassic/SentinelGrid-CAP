@@ -1,52 +1,49 @@
-# Backend — Phase 1
+# SentinelGrid CAP Backend
 
 ## Requirements
-
 - Node.js 20 or newer
 - PostgreSQL 16 or newer
-- PostGIS 3.4 or newer, enabled in the target database
-- No Docker dependency
+- PostGIS 3.4 or newer
+- Native execution; Docker is not required
 
-## Neon setup
+## Neon database
+The dedicated Neon project is PostgreSQL 17 with PostGIS 3.5.7. Use the separate `sentinelgrid_app` role for application runtime and a separate owner/migration credential for schema changes. Enable TLS with `DB_SSL=true`. Never commit connection strings.
 
-The project has a dedicated Neon project named `SentinelGrid-CAP`, using PostgreSQL 17 and PostGIS 3.5.7 in the `sentinelgrid_cap` database.
-
-- Project ID: `flat-grass-81231442`
-- Region: `aws-eu-central-1`
-- Database role for application runtime: `sentinelgrid_app` (read/write on the `public` schema)
-- Use Neon's pooled connection string for the application runtime.
-- Set `DB_SSL=true` for Neon. Do not commit the connection string.
-
-The database owner role is reserved for schema administration. Do not use it as the runtime application role.
-
-## Setup
-
+## Installation
 1. Copy `.env.example` to `.env`.
-2. Set `DATABASE_URL` to the Neon pooled connection string (or a local PostgreSQL URL).
-3. Set `DB_SSL=true` for Neon; use `false` only for a local non-TLS database.
-4. Replace all three demo password placeholders with unique random values of at least 16 characters. The environment validator rejects the documented placeholder values.
-5. Install dependencies with `npm install`.
-6. Run `npm run typecheck`.
-7. Run `npm run db:migrate`.
-8. Run `npm run db:seed`.
+2. Configure database and demo seed variables.
+3. Generate a cryptographically random JWT secret of at least 32 bytes.
+4. Set `CORS_ORIGINS` to a comma-separated exact origin allowlist.
+5. Run `npm install`.
+6. Run `npm run typecheck`, `npm test`, and `npm run build`.
+7. Run `npm run db:migrate` and `npm run db:seed` using the migration/seed owner credential.
 
-The seed script creates three demo identities and two synthetic alerts with CAP status Exercise. These records are strictly for development verification and must not be represented as live or official warnings. Never use demo accounts in production.
+## Commands
+- `npm run dev` — development server with reload
+- `npm run build` — compile TypeScript to `dist/`
+- `npm start` — start compiled API
+- `npm test` — run Vitest tests
+- `npm run db:migrate` — apply database schema
+- `npm run db:seed` — seed demo identities and synthetic Exercise alerts
 
-## Database verification
+## Phase 2 authentication
+- `POST /api/auth/register` creates PUBLIC accounts only.
+- `POST /api/auth/login` verifies bcrypt hashes and issues a 15-minute HS256 JWT.
+- `GET /api/auth/me` returns the authenticated user's profile.
+- Protected middleware checks token signature, expiry, issuer, audience, account active state and the current database role on every request.
+- Role escalation through public registration is not supported. OPERATOR and ADMIN provisioning is controlled and performed outside the public registration API.
+- Login and registration are rate limited. Helmet, explicit CORS origins and a 100 KB JSON body limit are enabled.
+- Audit events record authentication outcomes without credentials or token material.
 
-Run the following using psql against the configured database:
+## Security configuration
+Required runtime settings include:
+- `JWT_SECRET`: at least 32 cryptographically random bytes; never use the CI-only test secret in a deployed environment.
+- `JWT_ISSUER` and `JWT_AUDIENCE`: token validation boundaries.
+- `CORS_ORIGINS`: exact comma-separated browser origins.
+- `API_PORT`: HTTP listen port.
+- `TRUST_PROXY_HOPS`: defaults to `0`; configure only after verifying the number of trusted reverse-proxy hops in the deployment. Do not blindly trust forwarded client-IP headers.
 
-    SELECT PostGIS_Full_Version();
-    SELECT role, count(*) FROM users GROUP BY role ORDER BY role;
-    SELECT status, source_type, count(*) FROM alerts GROUP BY status, source_type;
-    SELECT indexname FROM pg_indexes WHERE tablename = 'alerts' AND indexdef ILIKE '%USING gist%';
+Access tokens expire after 15 minutes. Refresh tokens, password reset, email verification, MFA and admin user-management endpoints are outside Phase 2.
 
-Expected seed state: one ADMIN, one OPERATOR, one PUBLIC user; two Exercise alerts; and a GIST index on alerts.geom.
-
-## Security notes
-
-- Never commit `.env` or production credentials.
-- Runtime connections use the least-privilege `sentinelgrid_app` role, not the Neon owner role.
-- Demo passwords are supplied only through environment variables and are stored as bcrypt hashes.
-- Seed alerts are explicitly marked Exercise and contain synthetic provenance.
-- Keep schema migration credentials separate from runtime credentials.
+## Seed data warning
+The seed script creates demo accounts and two synthetic CAP Exercise alerts. They are not official warnings and must not be used in production.
