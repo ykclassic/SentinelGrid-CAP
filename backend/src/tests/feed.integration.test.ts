@@ -118,6 +118,24 @@ describe("USGS hazard-feed ingestion against disposable PostgreSQL/PostGIS", () 
     expect(runs.rows[1]?.unchanged_count).toBe(1);
   });
 
+  it("records provider failures and returns a gateway error without inserting alerts", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("provider unavailable", { status: 503 }));
+    const response = await request(app).post("/api/alerts/sync-feeds").set("Authorization", `Bearer ${token}`);
+    expect(response.status).toBe(502);
+    expect(response.body.error).toContain("HTTP 503");
+    const failedRun = await pool.query<{ id: string; status: string; error_summary: string }>(
+      "SELECT id, status, error_summary FROM feed_sync_runs WHERE triggered_by_user_id = $1 AND status = 'FAILED' ORDER BY started_at DESC LIMIT 1",
+      [userId],
+    );
+    expect(failedRun.rows).toHaveLength(1);
+    runIds.push(failedRun.rows[0]!.id);
+    expect(failedRun.rows[0]?.error_summary).toContain("HTTP 503");
+    const count = await pool.query<{ count: string }>(
+      "SELECT count(*) FROM alerts WHERE source_type = 'USGS' AND source_event_id = 'us7000test1'",
+    );
+    expect(Number(count.rows[0]?.count)).toBe(1);
+  });
+
   it("does not allow PUBLIC users to trigger ingestion", async () => {
     const publicRegistration = await request(app).post("/api/auth/register").send({
       email: `feed-public-${randomUUID()}@example.invalid`,
