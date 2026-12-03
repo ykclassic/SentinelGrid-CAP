@@ -11,7 +11,7 @@ const capCategories = ["Geo", "Met", "Safety", "Security", "Rescue", "Fire", "He
 const urgencies = ["Immediate", "Expected", "Future", "Past", "Unknown"] as const;
 const severities = ["Extreme", "Severe", "Moderate", "Minor", "Unknown"] as const;
 const certainties = ["Observed", "Likely", "Possible", "Unlikely", "Unknown"] as const;
-const statuses = ["Actual", "Exercise", "System", "Test"] as const;
+const statuses = ["Actual", "Exercise", "System", "Test", "Draft"] as const;
 
 type Position = [number, number, ...number[]];
 type Ring = Position[];
