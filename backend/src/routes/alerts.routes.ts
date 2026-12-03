@@ -145,7 +145,7 @@ router.get("/:id/cap.xml", async (req, res, next) => {
   if (!z.string().uuid().safeParse(req.params.id).success) { res.status(400).json({ error: "Invalid alert ID." }); return; }
   try {
     const result = await pool.query<CapAlertRecord & { geometry: unknown }>(
-      `SELECT ${alertColumns}, ST_AsGeoJSON(ST_TriangulatePolygon(geom))::json AS geometry FROM alerts WHERE id = $1 LIMIT 1`,
+      `SELECT ${alertColumns}, ST_AsGeoJSON(\n        CASE WHEN EXISTS (\n          SELECT 1 FROM ST_Dump(geom) AS dumped\n          WHERE ST_NumInteriorRings(dumped.geom) > 0\n        ) THEN ST_TriangulatePolygon(geom) ELSE geom END\n      )::json AS geometry FROM alerts WHERE id = $1 LIMIT 1`,
       [req.params.id],
     );
     const record = result.rows[0];
