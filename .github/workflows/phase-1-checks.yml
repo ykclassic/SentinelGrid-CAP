@@ -2,12 +2,12 @@ name: Phase 1 backend checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/phase-1-db]
     paths:
       - "backend/**"
       - ".github/workflows/phase-1-checks.yml"
   push:
-    branches: ["feat/phase-1-db"]
+    branches: ["feat/phase-1-db", "feat/phase-2-auth-clean"]
     paths:
       - "backend/**"
       - ".github/workflows/phase-1-checks.yml"
@@ -32,6 +32,7 @@ jobs:
       DEMO_PUBLIC_EMAIL: public@example.invalid
       DEMO_PUBLIC_PASSWORD: ${{ secrets.DEMO_PUBLIC_PASSWORD }}
       NODE_ENV: test
+      JWT_SECRET: "ci-only-test-secret-not-for-deployment-0123456789abcdef"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -49,6 +50,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Authentication and RBAC tests
+        run: npm test
 
       - name: Run application database migration
         run: npm run db:migrate
@@ -154,3 +158,55 @@ jobs:
             AND tablename = 'alerts'
             AND indexname = 'alerts_geom_gist_idx';
           SQL
+
+  auth-integration:
+    name: Disposable PostgreSQL authentication integration
+    runs-on: ubuntu-latest
+    needs: backend
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sentinelgrid_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sentinelgrid_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sentinelgrid_test
+      DB_SSL: "false"
+      DEMO_ADMIN_EMAIL: admin@example.invalid
+      DEMO_ADMIN_PASSWORD: ci-demo-admin-password-123
+      DEMO_OPERATOR_EMAIL: operator@example.invalid
+      DEMO_OPERATOR_PASSWORD: ci-demo-operator-password-123
+      DEMO_PUBLIC_EMAIL: public@example.invalid
+      DEMO_PUBLIC_PASSWORD: ci-demo-public-password-123
+      NODE_ENV: test
+      JWT_SECRET: "ci-only-integration-secret-not-for-deployment-0123456789"
+      JWT_ISSUER: sentinelgrid-cap
+      JWT_AUDIENCE: sentinelgrid-api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Apply schema to disposable PostGIS database
+        run: npm run db:migrate
+
+      - name: Run real-database authentication integration test
+        run: npm run test:integration

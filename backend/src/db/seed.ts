@@ -8,11 +8,18 @@ type DemoUser = {
   role: "ADMIN" | "OPERATOR" | "PUBLIC";
 };
 
-const demoUsers: DemoUser[] = [
-  { email: env.DEMO_ADMIN_EMAIL, password: env.DEMO_ADMIN_PASSWORD, role: "ADMIN" },
-  { email: env.DEMO_OPERATOR_EMAIL, password: env.DEMO_OPERATOR_PASSWORD, role: "OPERATOR" },
-  { email: env.DEMO_PUBLIC_EMAIL, password: env.DEMO_PUBLIC_PASSWORD, role: "PUBLIC" },
-];
+function getDemoUsers(): DemoUser[] {
+  const configured = [
+    { email: env.DEMO_ADMIN_EMAIL, password: env.DEMO_ADMIN_PASSWORD, role: "ADMIN" as const },
+    { email: env.DEMO_OPERATOR_EMAIL, password: env.DEMO_OPERATOR_PASSWORD, role: "OPERATOR" as const },
+    { email: env.DEMO_PUBLIC_EMAIL, password: env.DEMO_PUBLIC_PASSWORD, role: "PUBLIC" as const },
+  ];
+  if (configured.some((user) => !user.email || !user.password)) {
+    throw new Error("DEMO_* email and password variables are required only when running db:seed.");
+  }
+  return configured.map((user) => ({ email: user.email!, password: user.password!, role: user.role }));
+}
+const demoUsers = getDemoUsers();
 
 const demoAlerts = [
   {
