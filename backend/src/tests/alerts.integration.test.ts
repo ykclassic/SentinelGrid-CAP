@@ -25,13 +25,13 @@ const polygonWithHole = {
 };
 
 function capReferencesFromOriginal(sender: string, identifier: string, sent: Date | string): string {
-  const timestamp = new Date(sent).toISOString().replace(/\\.\\d{3}Z$/, "+00:00");
+  const timestamp = new Date(sent).toISOString().replace(/\.\d{3}Z$/, "+00:00");
   return `${sender},${identifier},${timestamp}`;
 }
 
 function capPolygonsAsWkt(xml: string): string[] {
-  return Array.from(xml.matchAll(/<polygon>([^<]+)<\\/polygon>/g), (match) => {
-    const pairs = (match[1] ?? "").trim().split(/\\s+/);
+  return Array.from(xml.matchAll(/<polygon>([^<]+)<\/polygon>/g), (match) => {
+    const pairs = (match[1] ?? "").trim().split(/\s+/);
     const coordinates = pairs.map((pair) => {
       const [lat, lng] = pair.split(",");
       if (!lat || !lng) throw new Error("Invalid CAP coordinate pair in test output.");
@@ -127,7 +127,7 @@ describe("spatial alert API against disposable PostgreSQL/PostGIS", () => {
     expect(cap.text).toContain('xmlns="urn:oasis:names:tc:emergency:cap:1.2"');
     expect(cap.text).toContain("<headline>Test flood &amp; road closure</headline>");
     expect(cap.text).toContain("<polygon>6.4,3.3 6.4,3.38 6.46,3.38 6.46,3.3 6.4,3.3</polygon>");
-    expect(cap.text).toMatch(/<sent>\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+00:00<\\/sent>/);
+    expect(cap.text).toMatch(/<sent>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00<\/sent>/);
     expect(() => validateCap12Xml(cap.text)).not.toThrow();
     expect(() => validateCap12Xml("<alert xmlns='urn:oasis:names:tc:emergency:cap:1.2'/>")).toThrow(/OASIS XSD validation/);
 
