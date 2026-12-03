@@ -50,7 +50,7 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Run application database migration
+      - name: Authentication and RBAC tests\n        run: npm test\n\n      - name: Run application database migration
         run: npm run db:migrate
 
       - name: Run application seed
