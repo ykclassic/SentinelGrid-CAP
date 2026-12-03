@@ -16,6 +16,13 @@ interface XmlDocument {
   validationErrors: Array<{ toString(): string }>;
 }
 
+export class CapSerializationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CapSerializationError";
+  }
+}
+
 export interface CapAlertRecord {
   id: string;
   cap_identifier: string;
@@ -79,7 +86,7 @@ function capDateTime(value: Date | string): string {
 function polygonRings(geometry: Geometry): Position[][] {
   if (geometry.type === "Polygon") {
     if (geometry.coordinates.length !== 1) {
-      throw new Error("CAP polygons with interior rings must be decomposed before serialization.");
+      throw new CapSerializationError("CAP v1.2 cannot represent polygon interior rings; export requires a hole-free polygon.");
     }
     return [geometry.coordinates[0] ?? []];
   }
@@ -87,7 +94,7 @@ function polygonRings(geometry: Geometry): Position[][] {
     const rings: Position[][] = [];
     for (const polygon of geometry.coordinates) {
       if (polygon.length !== 1) {
-        throw new Error("CAP polygons with interior rings must be decomposed before serialization.");
+        throw new CapSerializationError("CAP v1.2 cannot represent polygon interior rings; export requires a hole-free polygon.");
       }
       if (polygon[0]) rings.push(polygon[0]);
     }
@@ -96,17 +103,17 @@ function polygonRings(geometry: Geometry): Position[][] {
   if (geometry.type === "GeometryCollection") {
     return geometry.geometries.flatMap(polygonRings);
   }
-  throw new Error("CAP area geometry must contain Polygon components.");
+  throw new CapSerializationError("CAP area geometry must contain Polygon components.");
 }
 
 function buildArea(record: CapAlertRecord): string {
   const polygons = polygonRings(record.geometry);
-  if (!polygons.length) throw new Error("CAP area geometry must contain at least one polygon.");
+  if (!polygons.length) throw new CapSerializationError("CAP area geometry must contain at least one polygon.");
   const polygonXml = polygons.map((ring) => {
-    if (ring.length < 4) throw new Error("CAP polygon rings must contain at least four positions.");
+    if (ring.length < 4) throw new CapSerializationError("CAP polygon rings must contain at least four positions.");
     const coordinates = ring.map((position) => {
       if (position.length < 2 || !Number.isFinite(position[0]) || !Number.isFinite(position[1])) {
-        throw new Error("CAP polygon coordinates must be finite latitude/longitude pairs.");
+        throw new CapSerializationError("CAP polygon coordinates must be finite latitude/longitude pairs.");
       }
       // GeoJSON positions are [longitude, latitude]; CAP polygon text is latitude,longitude.
       return `${position[1]},${position[0]}`;
