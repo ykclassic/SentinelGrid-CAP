@@ -62,7 +62,7 @@ function outerBoundaryRings(geometry: Geometry): Position[][] {
 function buildArea(record: CapAlertRecord): string {
   const polygonXml = outerBoundaryRings(record.geometry)
     .filter((ring) => ring.length >= 4)
-    .map((ring) => element("polygon", ring.map((position) => `${position[0]},${position[1]}`).join(" ")))
+    .map((ring) => element("polygon", ring.map((position) => `${position[1]},${position[0]}`).join(" ")))
     .join("");
   return `<area>${element("areaDesc", record.area_desc)}${polygonXml}</area>`;
 }
