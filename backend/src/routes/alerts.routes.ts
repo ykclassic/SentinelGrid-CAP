@@ -25,7 +25,7 @@ function isPosition(value: unknown): value is Position {
 function isClosedRing(value: unknown): value is Ring {
   if (!Array.isArray(value) || value.length < 4 || !value.every(isPosition)) return false;
   const first = value[0]; const last = value[value.length - 1];
-  return Boolean(first && last && first[0] === last[0] && first[1] === last[1]);
+  return Boolean(first && last && first.length === last.length && first.every((coordinate, index) => coordinate === last[index]));
 }
 function validPolygonCoordinates(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0 && value.every((ring) => isClosedRing(ring));
@@ -67,7 +67,7 @@ const createAlertSchema = z.object({
   web: z.string().url().max(2048).optional(),
   contact: z.string().trim().max(255).optional(),
 }).strict().superRefine((value, ctx) => {
-  if (value.expires && new Date(value.expires).getTime() < Date.now()) {
+  if (!value.expires && !value.expiresInHours) {\n    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expires"], message: "Provide expires or expiresInHours." });\n  }\n  if (value.expires && new Date(value.expires).getTime() < Date.now()) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expires"], message: "Expiry must be in the future." });
   }
   if (value.effective && value.expires && new Date(value.expires) < new Date(value.effective)) {
@@ -86,7 +86,7 @@ const alertColumns = `
   urgency, severity, certainty, headline, description, instruction, web, contact,
   effective, onset, expires, area_desc
 `;
-const activePredicate = `status = 'Actual' AND msg_type IN ('Alert', 'Update') AND (expires IS NULL OR expires > NOW())`;
+const activePredicate = `status = 'Actual' AND msg_type IN ('Alert', 'Update') AND expires > NOW()`;
 
 function parseBbox(raw: string): [number, number, number, number] | null {
   const values = raw.split(",").map(Number);
@@ -156,7 +156,7 @@ router.post("/check-location", validateBody(locationSchema), async (req, res, ne
         TRUE AS contains, 0::double precision AS distance_m
        FROM alerts WHERE ${activePredicate}
        AND ST_Intersects(geom, ST_SetSRID(ST_Point($1, $2), 4326))
-       ORDER BY severity DESC, sent DESC`,
+       ORDER BY CASE severity WHEN 'Extreme' THEN 1 WHEN 'Severe' THEN 2 WHEN 'Moderate' THEN 3 WHEN 'Minor' THEN 4 ELSE 5 END, sent DESC`,
       [lng, lat],
     );
     res.status(200).json({ location: { lat, lng }, matches: toAlertFeatureCollection(result.rows).features });
