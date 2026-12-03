@@ -45,7 +45,6 @@ const polygonGeometrySchema = z.object({
 
 const createAlertSchema = z.object({
   capIdentifier: z.string().trim().min(1).max(255).optional(),
-  sender: z.string().trim().min(3).max(255).optional(),
   senderName: z.string().trim().min(1).max(255).optional(),
   status: z.enum(statuses).default("Actual"),
   category: z.enum(capCategories),
@@ -167,7 +166,7 @@ router.post("/check-location", validateBody(locationSchema), async (req, res, ne
 
 router.post("/", authenticate, requireRole(["OPERATOR", "ADMIN"]), validateBody(createAlertSchema), async (req, res, next) => {
   const input = req.body as z.infer<typeof createAlertSchema>;
-  const sender = input.sender ?? req.auth!.email;
+  const sender = req.auth!.email;
   const senderName = input.senderName ?? req.auth!.email;
   const capIdentifier = input.capIdentifier ?? `urn:sentinelgrid:${randomUUID()}`;
   const expires = input.expires ?? (input.expiresInHours ? new Date(Date.now() + input.expiresInHours * 3600000).toISOString() : null);
