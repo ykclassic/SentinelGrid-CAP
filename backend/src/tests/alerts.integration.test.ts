@@ -42,7 +42,7 @@ function capPolygonsAsWkt(xml: string): string[] {
 }
 
 describe("spatial alert API against disposable PostgreSQL/PostGIS", () => {
-  it("preserves existing spatial endpoints, validates CAP XML, references cancellation messages, and round-trips polygon holes", async () => {
+  it("preserves existing spatial endpoints, validates CAP XML, references cancellation messages, and round-trips supported polygons while rejecting holes", async () => {
     const registration = await request(app).post("/api/auth/register").send({ email, password });
     expect(registration.status).toBe(201);
     userId = registration.body.user.id as string;
@@ -159,7 +159,22 @@ describe("spatial alert API against disposable PostgreSQL/PostGIS", () => {
     const deletionDenied = await request(app).delete(`/api/alerts/${alertIds[0]}`).set("Authorization", `Bearer ${token}`);
     expect(deletionDenied.status).toBe(404);
 
-    const holeCreated = await request(app).post("/api/alerts").set("Authorization", `Bearer ${token}`).send({
+    const simplePolygonWkts = capPolygonsAsWkt(cap.text);
+    expect(simplePolygonWkts).toHaveLength(1);
+    const simpleRoundTrip = await pool.query<{ matches: boolean }>(
+      `SELECT ST_Equals(
+         ST_UnaryUnion(ST_Collect(ST_GeomFromText(exported.wkt, 4326))),
+         original.geom
+       ) AS matches
+       FROM alerts AS original
+       CROSS JOIN unnest($1::text[]) AS exported(wkt)
+       WHERE original.id = $2
+       GROUP BY original.geom`,
+      [simplePolygonWkts, alertIds[0]],
+    );
+    expect(simpleRoundTrip.rows[0]?.matches).toBe(true);
+
+    const rejectedHole = await request(app).post("/api/alerts").set("Authorization", `Bearer ${token}`).send({
       category: "Geo",
       event: "Integration test polygon with exclusion hole",
       urgency: "Expected",
@@ -169,35 +184,44 @@ describe("spatial alert API against disposable PostgreSQL/PostGIS", () => {
       expiresInHours: 1,
       geometry: polygonWithHole,
     });
-    expect(holeCreated.status).toBe(201);
-    alertIds.push(holeCreated.body.id as string);
+    expect(rejectedHole.status).toBe(400);
+    expect(rejectedHole.body.issues.some((issue: { message: string }) => issue.message.includes("CAP v1.2 does not support polygon interior rings"))).toBe(true);
 
-    const inHole = await request(app).post("/api/alerts/check-location").send({ lat: 6.55, lng: 3.55 });
-    expect(inHole.status).toBe(200);
-    expect(inHole.body.matches).toHaveLength(0);
-
-    const inPolygonOutsideHole = await request(app).post("/api/alerts/check-location").send({ lat: 6.51, lng: 3.51 });
-    expect(inPolygonOutsideHole.status).toBe(200);
-    expect(inPolygonOutsideHole.body.matches).toHaveLength(1);
-    expect(inPolygonOutsideHole.body.matches[0].properties.event).toBe("Integration test polygon with exclusion hole");
-
-    const holeCap = await request(app).get(`/api/alerts/${holeCreated.body.id}/cap.xml`);
-    expect(holeCap.status).toBe(200);
-    expect(() => validateCap12Xml(holeCap.text)).not.toThrow();
-    const polygonWkts = capPolygonsAsWkt(holeCap.text);
-    expect(polygonWkts.length).toBeGreaterThan(1);
-    const roundTrip = await pool.query<{ matches: boolean }>(
-      `SELECT ST_Equals(
-         ST_UnaryUnion(ST_Collect(ST_GeomFromText(exported.wkt, 4326))),
-         original.geom
-       ) AS matches
-       FROM alerts AS original
-       CROSS JOIN unnest($1::text[]) AS exported(wkt)
-       WHERE original.id = $2
-       GROUP BY original.geom`,
-      [polygonWkts, holeCreated.body.id],
+    const postgisHoleSemantics = await pool.query<{ inside_hole: boolean; inside_polygon: boolean }>(
+      `WITH candidate AS (
+         SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS geom
+       )
+       SELECT
+         ST_Intersects(geom, ST_SetSRID(ST_Point(3.55, 6.55), 4326)) AS inside_hole,
+         ST_Intersects(geom, ST_SetSRID(ST_Point(3.51, 6.51), 4326)) AS inside_polygon
+       FROM candidate`,
+      [JSON.stringify(polygonWithHole)],
     );
-    expect(roundTrip.rows[0]?.matches).toBe(true);
+    expect(postgisHoleSemantics.rows[0]?.inside_hole).toBe(false);
+    expect(postgisHoleSemantics.rows[0]?.inside_polygon).toBe(true);
+
+    // Simulate a trusted external ingestion path that persisted a valid PostGIS polygon with a hole.
+    // The CAP export route must reject it rather than incorrectly treating the hole as included area.
+    const storedHole = await pool.query<{ id: string }>(
+      `INSERT INTO alerts (
+         cap_identifier, sender, sender_name, sent, status, msg_type, source_type, scope,
+         category, event, response_type, urgency, severity, certainty, expires, area_desc,
+         geom, created_by
+       )
+       SELECT $2, sender, sender_name, NOW(), 'Exercise', 'Alert', source_type, scope,
+              category, 'CAP hole export guard test', response_type, urgency, severity,
+              certainty, NOW() + INTERVAL '1 hour', 'Hole export guard test area',
+              ST_SetSRID(ST_GeomFromGeoJSON($3), 4326), created_by
+       FROM alerts WHERE id = $1
+       RETURNING id`,
+      [alertIds[0], `urn:sentinelgrid:integration-hole:${randomUUID()}`, JSON.stringify(polygonWithHole)],
+    );
+    const storedHoleId = storedHole.rows[0]?.id;
+    expect(storedHoleId).toBeTruthy();
+    alertIds.push(storedHoleId as string);
+    const rejectedHoleExport = await request(app).get(`/api/alerts/${storedHoleId}/cap.xml`);
+    expect(rejectedHoleExport.status).toBe(422);
+    expect(rejectedHoleExport.body.error).toContain("CAP v1.2 cannot represent polygon interior rings");
 
     const activeList = await request(app).get("/api/alerts").query({ activeOnly: "true" });
     expect(activeList.status).toBe(200);
