@@ -7,7 +7,7 @@ on:
       - "backend/**"
       - ".github/workflows/phase-1-checks.yml"
   push:
-    branches: ["feat/phase-1-db", "feat/phase-2-auth"]
+    branches: ["feat/phase-1-db", "feat/phase-2-auth-clean"]
     paths:
       - "backend/**"
       - ".github/workflows/phase-1-checks.yml"
