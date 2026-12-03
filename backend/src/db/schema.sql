@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS alerts (
   addresses TEXT,
   code TEXT[] NOT NULL DEFAULT '{}',
   note TEXT,
-  references TEXT,
+  cap_references TEXT,
   incidents TEXT,
   category TEXT NOT NULL CHECK (category IN ('Geo', 'Met', 'Safety', 'Security', 'Rescue', 'Fire', 'Health', 'Env', 'Transport', 'Infra', 'CBRNE', 'Other')),
   event TEXT NOT NULL,
