@@ -7,7 +7,7 @@ import { validateBody } from "../middleware/validate";
 import { issueAccessToken } from "../services/authService";
 
 const router = Router();
-const DUMMY_BCRYPT_HASH = "$2a$12$C6UzMDM.H6dfI/f/IKcEe.5qQ8p8r9y2Y4vGf6z6fJ8dVQ7J7J7J7J7K";
+const DUMMY_BCRYPT_HASH = bcrypt.hashSync("sentinelgrid-dummy-password", 12);
 const passwordSchema = z.string().min(12).refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must not exceed 72 UTF-8 bytes.");
 const registerSchema = z.object({ email: z.string().trim().email().max(254), password: passwordSchema }).strict();
 const loginSchema = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(72) }).strict();
