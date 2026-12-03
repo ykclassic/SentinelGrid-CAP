@@ -86,7 +86,7 @@ function parseFeature(value: unknown): UsgsFeature | null {
       ...(typeof updatedTime === "number" ? { updated: updatedTime } : {}),
       url,
     },
-    geometry: { type: "Point", coordinates: [longitude, latitude, ...(typeof depthKm === "number" ? [depthKm] : [])] as [number, number, number?] },
+    geometry: { type: "Point", coordinates: typeof depthKm === "number" ? [longitude, latitude, depthKm] : [longitude, latitude] },
   };
 }
 
