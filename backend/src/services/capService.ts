@@ -56,7 +56,7 @@ const capSchema = parseXml(readFileSync(CAP_SCHEMA_PATH, "utf8"), {
 }) as unknown as XmlDocument;
 
 const xmlEscape = (value: unknown): string => String(value ?? "")
-  .replace(/[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\uFFFE\\uFFFF]/g, "")
+  .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, "")
   .replace(/&/g, "&amp;")
   .replace(/</g, "&lt;")
   .replace(/>/g, "&gt;")
@@ -73,7 +73,7 @@ function capDateTime(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) throw new Error("CAP timestamps must be valid dates.");
   // OASIS CAP 1.2 XSD requires seconds and an explicit +/-hh:mm timezone.
-  return date.toISOString().replace(/\\.\\d{3}Z$/, "+00:00");
+  return date.toISOString().replace(/\.\d{3}Z$/, "+00:00");
 }
 
 function polygonRings(geometry: Geometry): Position[][] {
