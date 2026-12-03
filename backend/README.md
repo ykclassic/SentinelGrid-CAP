@@ -41,6 +41,7 @@ Required runtime settings include:
 - `JWT_ISSUER` and `JWT_AUDIENCE`: token validation boundaries.
 - `CORS_ORIGINS`: exact comma-separated browser origins.
 - `API_PORT`: HTTP listen port.
+- `TRUST_PROXY_HOPS`: defaults to `0`; configure only after verifying the number of trusted reverse-proxy hops in the deployment. Do not blindly trust forwarded client-IP headers.
 
 Access tokens expire after 15 minutes. Refresh tokens, password reset, email verification, MFA and admin user-management endpoints are outside Phase 2.
 
