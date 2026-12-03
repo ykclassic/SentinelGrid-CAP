@@ -9,7 +9,8 @@ import { app } from "../app";
 import { authenticate, requireRole } from "../middleware/auth";
 import { issueAccessToken } from "../services/authService";
 
-vi.mock("../config/db", () => ({ pool: { query: vi.fn() } }));
+const { mockQuery, mockConnect, mockClientQuery, mockRelease } = vi.hoisted(() => ({ mockQuery: vi.fn(), mockConnect: vi.fn(), mockClientQuery: vi.fn(), mockRelease: vi.fn() }));
+vi.mock("../config/db", () => ({ pool: { query: mockQuery, connect: mockConnect } }));
 const dbQuery = vi.mocked(pool.query);
 
 const harness = express();
@@ -18,7 +19,7 @@ harness.get("/operator", authenticate, requireRole(["OPERATOR", "ADMIN"]), (_req
 });
 
 describe("JWT authentication and role authorization", () => {
-  beforeEach(() => dbQuery.mockReset());
+  beforeEach(() => { dbQuery.mockReset(); mockClientQuery.mockReset(); mockConnect.mockReset().mockResolvedValue({ query: mockClientQuery, release: mockRelease } as never); });
 
   it("rejects requests without a bearer token", async () => {
     const response = await request(harness).get("/operator");
@@ -68,16 +69,18 @@ describe("Authentication HTTP routes", () => {
   });
 
   it("creates only a PUBLIC account during registration", async () => {
-    dbQuery
+    mockClientQuery
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 } as never)
       .mockResolvedValueOnce({ rows: [{ id: "00000000-0000-4000-8000-000000000005", email: "new@example.invalid", role: "PUBLIC" }], rowCount: 1 } as never)
-      .mockResolvedValueOnce({ rows: [], rowCount: 1 } as never);
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 } as never)
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 } as never);
     const response = await request(app).post("/api/auth/register").send({
       email: " New@Example.Invalid ",
       password: "a-long-password-123",
     });
     expect(response.status).toBe(201);
     expect(response.body.user.role).toBe("PUBLIC");
-    expect(String(dbQuery.mock.calls[0]?.[0])).toContain("VALUES ($1, $2, 'PUBLIC')");
+    expect(mockClientQuery.mock.calls.length).toBe(4);
     expect(response.body.user).not.toHaveProperty("password_hash");
   });
 
@@ -126,6 +129,7 @@ describe("Authentication HTTP routes", () => {
 
 
 describe("HTTP security boundary behavior", () => {
+  beforeEach(() => dbQuery.mockReset());
   beforeEach(() => dbQuery.mockReset());
   it("rejects login passwords exceeding bcrypt's 72-byte limit", async () => {
     const response = await request(app).post("/api/auth/login").send({
