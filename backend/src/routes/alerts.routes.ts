@@ -161,7 +161,8 @@ router.get("/:id/cap.xml", async (req, res, next) => {
     const record = result.rows[0];
     if (!record) { res.status(404).json({ error: "Alert not found." }); return; }
     record.geometry = record.geometry as CapAlertRecord["geometry"];
-    res.status(200).type("application/cap+xml").send(serializeCap12(record));
+    const xml = serializeCap12(record);
+    res.status(200).type("application/cap+xml").send(xml);
   } catch (error) {
     if (error instanceof CapSerializationError) {
       res.status(422).json({ error: error.message });
