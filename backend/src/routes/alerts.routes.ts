@@ -66,7 +66,10 @@ const createAlertSchema = z.object({
   web: z.string().url().max(2048).optional(),
   contact: z.string().trim().max(255).optional(),
 }).strict().superRefine((value, ctx) => {
-  if (!value.expires && !value.expiresInHours) {\n    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expires"], message: "Provide expires or expiresInHours." });\n  }\n  if (value.expires && new Date(value.expires).getTime() < Date.now()) {
+  if (!value.expires && !value.expiresInHours) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expires"], message: "Provide expires or expiresInHours." });
+  }
+  if (value.expires && new Date(value.expires).getTime() < Date.now()) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expires"], message: "Expiry must be in the future." });
   }
   if (value.effective && value.expires && new Date(value.expires) < new Date(value.effective)) {
