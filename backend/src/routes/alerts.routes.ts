@@ -27,7 +27,7 @@ function isClosedRing(value: unknown): value is Ring {
   return Boolean(first && last && first.length === last.length && first.every((coordinate, index) => coordinate === last[index]));
 }
 function validPolygonCoordinates(value: unknown): boolean {
-  return Array.isArray(value) && value.length > 0 && value.every((ring) => isClosedRing(ring));
+  return Array.isArray(value) && value.length === 1 && isClosedRing(value[0]);
 }
 function validMultiPolygonCoordinates(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0 && value.every(validPolygonCoordinates);
@@ -40,7 +40,7 @@ const polygonGeometrySchema = z.object({
   const valid = geometry.type === "Polygon"
     ? validPolygonCoordinates(geometry.coordinates)
     : validMultiPolygonCoordinates(geometry.coordinates);
-  if (!valid) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["coordinates"], message: "Polygon rings must contain at least four valid positions and be closed." });
+  if (!valid) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["coordinates"], message: "CAP polygons must contain one closed outer ring with at least four valid positions; interior rings are not supported." });
 });
 
 const createAlertSchema = z.object({
@@ -154,7 +154,7 @@ router.post("/check-location", validateBody(locationSchema), async (req, res, ne
   try {
     const result = await pool.query(
       `SELECT ${alertColumns}, ST_AsGeoJSON(geom)::json AS geometry,
-        TRUE AS contains, 0::double precision AS distance_m
+        ST_Intersects(geom, ST_SetSRID(ST_Point($1, $2), 4326)) AS contains,\n        ST_Distance(geom::geography, ST_SetSRID(ST_Point($1, $2), 4326)::geography) AS distance_m
        FROM alerts WHERE ${activePredicate}
        AND ST_Intersects(geom, ST_SetSRID(ST_Point($1, $2), 4326))
        ORDER BY CASE severity WHEN 'Extreme' THEN 1 WHEN 'Severe' THEN 2 WHEN 'Moderate' THEN 3 WHEN 'Minor' THEN 4 ELSE 5 END, sent DESC`,
