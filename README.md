@@ -10,7 +10,7 @@ This repository follows the eight-phase execution plan in the project blueprint.
 
 - [x] Phase 1 — Local environment and PostGIS database foundation
 - [x] Phase 2 — Authentication, RBAC and security hardening
-- [ ] Phase 3 — PostGIS spatial alert API and CAP v1.2 serializer
+- [x] Phase 3 — PostGIS spatial alert API and CAP v1.2 serializer
 - [ ] Phase 4 — Automated live hazard-feed ingestion
 - [ ] Phase 5 — Vue frontend and MapLibre viewer
 - [ ] Phase 6 — Operator polygon drawing and location risk checker
