@@ -31,7 +31,8 @@ jobs:
       DEMO_OPERATOR_PASSWORD: ${{ secrets.DEMO_OPERATOR_PASSWORD }}
       DEMO_PUBLIC_EMAIL: public@example.invalid
       DEMO_PUBLIC_PASSWORD: ${{ secrets.DEMO_PUBLIC_PASSWORD }}
-      NODE_ENV: test\n      JWT_SECRET: "ci-only-test-secret-not-for-deployment-0123456789abcdef"
+      NODE_ENV: test
+      JWT_SECRET: "ci-only-test-secret-not-for-deployment-0123456789abcdef"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,7 +51,10 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Authentication and RBAC tests\n        run: npm test\n\n      - name: Run application database migration
+      - name: Authentication and RBAC tests
+        run: npm test
+
+      - name: Run application database migration
         run: npm run db:migrate
 
       - name: Run application seed
