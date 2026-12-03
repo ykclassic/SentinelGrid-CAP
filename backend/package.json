@@ -11,7 +11,8 @@
     "db:seed": "tsx src/db/seed.ts",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "vitest run src/tests/auth.integration.test.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
