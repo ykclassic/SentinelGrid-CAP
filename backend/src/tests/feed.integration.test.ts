@@ -3,6 +3,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pool, closeDatabase } from "../config/db";
 import { app } from "../app";
+import { validateCap12Xml } from "../services/capService";
 
 const email = `feed-integration-${randomUUID()}@example.invalid`;
 const password = "feed-integration-password-123";
@@ -95,6 +96,12 @@ describe("USGS hazard-feed ingestion against disposable PostgreSQL/PostGIS", () 
     expect(event.rows[0]?.msg_type).toBe("Alert");
     expect(event.rows[0]?.geometry_type).toBe("MULTIPOLYGON");
     expect(Number(event.rows[0]?.area_sq_km)).toBeGreaterThan(0);
+
+    const capExport = await request(app).get(`/api/alerts/${event.rows[0]!.id}/cap.xml`);
+    expect(capExport.status).toBe(200);
+    expect(capExport.text).toContain("<category>Geo</category>");
+    expect(capExport.text).toContain("Magnitude 5.2 earthquake");
+    expect(() => validateCap12Xml(capExport.text)).not.toThrow();
 
     const second = await request(app).post("/api/alerts/sync-feeds").set("Authorization", `Bearer ${token}`);
     expect(second.status, JSON.stringify(second.body)).toBe(200);
