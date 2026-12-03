@@ -110,7 +110,7 @@ const locationSchema = z.object({
 }).strict();
 
 const alertColumns = `
-  id, cap_identifier, sender, sender_name, sent, status, msg_type, scope, restriction,
+  id, cap_identifier, sender, sender_name, sent, status, msg_type, source_type, source_url, source_event_id, scope, restriction,
   addresses, code, note, cap_references, incidents, category, event, response_type,
   urgency, severity, certainty, headline, description, instruction, web, contact,
   effective, onset, expires, area_desc
