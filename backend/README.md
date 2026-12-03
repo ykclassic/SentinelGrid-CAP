@@ -11,7 +11,7 @@ The dedicated Neon project is PostgreSQL 17 with PostGIS 3.5.7. Use the separate
 
 ## Installation
 1. Copy `.env.example` to `.env`.
-2. Configure database and demo seed variables.
+2. Configure `DATABASE_URL` and `DB_SSL` for the target PostgreSQL database.
 3. Generate a cryptographically random JWT secret of at least 32 bytes.
 4. Set the `DEMO_*` email/password variables only if you intend to run `npm run db:seed`; they are not required by the API server.
 5. Set `CORS_ORIGINS` to a comma-separated exact origin allowlist.
@@ -46,6 +46,9 @@ Required runtime settings include:
 - `TRUST_PROXY_HOPS`: defaults to `0`; configure only after verifying the number of trusted reverse-proxy hops in the deployment. Do not blindly trust forwarded client-IP headers.
 
 Access tokens expire after 15 minutes. Refresh tokens, password reset, email verification, MFA and admin user-management endpoints are outside Phase 2.
+
+## Focused security review
+See [`docs/phase-2-security-review.md`](../docs/phase-2-security-review.md) for the Phase 2 review outcome, CI evidence and residual deployment requirements. In particular, verify `TRUST_PROXY_HOPS` for the actual hosting topology. The current in-memory rate-limit store is intended for a single API process; use a shared store before horizontal scaling.
 
 ## Seed data warning
 The seed script creates demo accounts and two synthetic CAP Exercise alerts. They are not official warnings and must not be used in production.
