@@ -123,3 +123,42 @@ describe("Authentication HTTP routes", () => {
     expect(response.body).not.toHaveProperty("accessToken");
   });
 });
+
+
+describe("HTTP security boundary behavior", () => {
+  it("rejects login passwords exceeding bcrypt's 72-byte limit", async () => {
+    const response = await request(app).post("/api/auth/login").send({
+      email: "user@example.invalid",
+      password: "é".repeat(37),
+    });
+    expect(response.status).toBe(400);
+    expect(dbQuery).not.toHaveBeenCalled();
+  });
+
+  it("allows configured browser origins and rejects unconfigured origins", async () => {
+    const allowed = await request(app).get("/health").set("Origin", "http://localhost:5173");
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
+
+    const denied = await request(app).get("/health").set("Origin", "https://attacker.example.invalid");
+    expect(denied.status).toBe(403);
+    expect(denied.body).toEqual({ error: "Origin is not allowed." });
+  });
+
+  it("returns 413 for bodies above the configured JSON limit", async () => {
+    const response = await request(app).post("/api/auth/login").send({
+      email: "user@example.invalid",
+      password: "a".repeat(101 * 1024),
+    });
+    expect(response.status).toBe(413);
+    expect(response.body.error).toBe("Request body is too large.");
+  });
+
+  it("returns 400 for malformed JSON without exposing parser details", async () => {
+    const response = await request(app).post("/api/auth/login")
+      .set("Content-Type", "application/json")
+      .send('{"email":');
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: "Malformed JSON request body." });
+  });
+});
