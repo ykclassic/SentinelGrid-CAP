@@ -1,0 +1,145 @@
+import { randomUUID } from "node:crypto";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { pool, closeDatabase } from "../config/db";
+import { app } from "../app";
+
+const email = `feed-integration-${randomUUID()}@example.invalid`;
+const password = "feed-integration-password-123";
+const alertIds: string[] = [];
+const runIds: string[] = [];
+let userId: string | undefined;
+let token = "";
+let fetchMock: ReturnType<typeof vi.fn>;
+
+const eventTime = Date.now() - 20 * 60 * 1000;
+const feedPayload = {
+  type: "FeatureCollection",
+  metadata: { generated: Date.now(), url: "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson" },
+  features: [
+    {
+      type: "Feature",
+      properties: {
+        mag: 5.2,
+        place: "Test offshore event",
+        time: eventTime,
+        updated: eventTime + 60_000,
+        url: "https://earthquake.usgs.gov/earthquakes/eventpage/us7000test1",
+      },
+      geometry: { type: "Point", coordinates: [3.4, 6.4, 10] },
+      id: "us7000test1",
+    },
+    {
+      type: "Feature",
+      properties: { mag: 4.9, place: "Invalid latitude event", time: eventTime, updated: eventTime, url: "https://earthquake.usgs.gov/earthquakes/eventpage/invalid" },
+      geometry: { type: "Point", coordinates: [3.4, 96, 10] },
+      id: "invalid-coordinate-event",
+    },
+  ],
+};
+
+describe("USGS hazard-feed ingestion against disposable PostgreSQL/PostGIS", () => {
+  beforeAll(async () => {
+    const registration = await request(app).post("/api/auth/register").send({ email, password });
+    expect(registration.status).toBe(201);
+    userId = registration.body.user.id as string;
+    await pool.query("UPDATE users SET role = 'OPERATOR' WHERE id = $1", [userId]);
+    const login = await request(app).post("/api/auth/login").send({ email, password });
+    expect(login.status).toBe(200);
+    token = login.body.accessToken as string;
+
+    fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(feedPayload), {
+      status: 200,
+      headers: { "content-type": "application/geo+json" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  it("requires OPERATOR/ADMIN and ingests, buffers, attributes and deduplicates USGS events", async () => {
+    const unauthorized = await request(app).post("/api/alerts/sync-feeds");
+    expect(unauthorized.status).toBe(401);
+
+    const first = await request(app).post("/api/alerts/sync-feeds").set("Authorization", `Bearer ${token}`);
+    expect(first.status).toBe(200);
+    expect(first.body.source).toBe("USGS");
+    expect(first.body.fetched).toBe(2);
+    expect(first.body.inserted).toBe(1);
+    expect(first.body.skipped).toBe(1);
+    runIds.push(first.body.runId as string);
+
+    const event = await pool.query<{
+      id: string;
+      cap_identifier: string;
+      source_type: string;
+      source_event_id: string;
+      source_url: string;
+      raw_payload: Record<string, unknown>;
+      status: string;
+      msg_type: string;
+      area_desc: string;
+      geometry_type: string;
+      area_sq_km: number;
+    }>(
+      `SELECT id, cap_identifier, source_type, source_event_id, source_url, raw_payload,
+              status, msg_type, area_desc, GeometryType(geom) AS geometry_type,
+              ST_Area(geom::geography) / 1000000 AS area_sq_km
+       FROM alerts WHERE source_type = 'USGS' AND source_event_id = 'us7000test1'`,
+    );
+    expect(event.rows).toHaveLength(1);
+    alertIds.push(event.rows[0]!.id);
+    expect(event.rows[0]?.cap_identifier).toBe("urn:usgs:earthquake:us7000test1");
+    expect(event.rows[0]?.source_type).toBe("USGS");
+    expect(event.rows[0]?.source_url).toBe("https://earthquake.usgs.gov/earthquakes/eventpage/us7000test1");
+    expect(event.rows[0]?.raw_payload.id).toBe("us7000test1");
+    expect(event.rows[0]?.status).toBe("Actual");
+    expect(event.rows[0]?.msg_type).toBe("Alert");
+    expect(event.rows[0]?.geometry_type).toBe("MULTIPOLYGON");
+    expect(Number(event.rows[0]?.area_sq_km)).toBeGreaterThan(0);
+
+    const second = await request(app).post("/api/alerts/sync-feeds").set("Authorization", `Bearer ${token}`);
+    expect(second.status).toBe(200);
+    expect(second.body.inserted).toBe(0);
+    expect(second.body.updated).toBe(0);
+    expect(second.body.unchanged).toBe(1);
+    expect(second.body.skipped).toBe(1);
+    runIds.push(second.body.runId as string);
+
+    const count = await pool.query<{ count: string }>(
+      "SELECT count(*) FROM alerts WHERE source_type = 'USGS' AND source_event_id = 'us7000test1'",
+    );
+    expect(Number(count.rows[0]?.count)).toBe(1);
+    const runs = await pool.query<{ status: string; inserted_count: number; unchanged_count: number }>(
+      "SELECT status, inserted_count, unchanged_count FROM feed_sync_runs WHERE id = ANY($1::uuid[]) ORDER BY started_at",
+      [runIds],
+    );
+    expect(runs.rows).toHaveLength(2);
+    expect(runs.rows.every((row) => row.status === "SUCCEEDED")).toBe(true);
+    expect(runs.rows[0]?.inserted_count).toBe(1);
+    expect(runs.rows[1]?.unchanged_count).toBe(1);
+  });
+
+  it("does not allow PUBLIC users to trigger ingestion", async () => {
+    const publicRegistration = await request(app).post("/api/auth/register").send({
+      email: `feed-public-${randomUUID()}@example.invalid`,
+      password,
+    });
+    expect(publicRegistration.status).toBe(201);
+    const publicLogin = await request(app).post("/api/auth/login").send({
+      email: publicRegistration.body.user.email,
+      password,
+    });
+    expect(publicLogin.status).toBe(200);
+    const response = await request(app).post("/api/alerts/sync-feeds")
+      .set("Authorization", `Bearer ${publicLogin.body.accessToken as string}`);
+    expect(response.status).toBe(403);
+    await pool.query("DELETE FROM users WHERE id = $1", [publicRegistration.body.user.id]);
+  });
+});
+
+afterAll(async () => {
+  vi.unstubAllGlobals();
+  if (alertIds.length) await pool.query("DELETE FROM alerts WHERE id = ANY($1::uuid[])", [alertIds]);
+  if (runIds.length) await pool.query("DELETE FROM feed_sync_runs WHERE id = ANY($1::uuid[])", [runIds]);
+  if (userId) await pool.query("DELETE FROM users WHERE id = $1", [userId]);
+  await closeDatabase();
+});
