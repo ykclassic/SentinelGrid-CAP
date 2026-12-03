@@ -1,8 +1,11 @@
 import type { ErrorRequestHandler } from "express";
 import { env } from "../config/env";
 
-export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
-  if (res.headersSent) return;
+export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
 
   if (error instanceof Error && error.message === "Origin is not allowed by CORS.") {
     res.status(403).json({ error: "Origin is not allowed." });
