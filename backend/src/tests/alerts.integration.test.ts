@@ -36,6 +36,17 @@ describe("spatial alert API against disposable PostgreSQL/PostGIS", () => {
     });
     expect(invalidRing.status).toBe(400);
 
+    const invalidTopology = await request(app).post("/api/alerts").set("Authorization", `Bearer ${token}`).send({
+      category: "Met", event: "Self-intersecting test geometry", urgency: "Expected", severity: "Moderate",
+      certainty: "Likely", areaDesc: "Test area", expiresInHours: 1,
+      geometry: {
+        type: "Polygon",
+        coordinates: [[[3.30, 6.40], [3.38, 6.46], [3.30, 6.46], [3.38, 6.40], [3.30, 6.40]]],
+      },
+    });
+    expect(invalidTopology.status).toBe(400);
+    expect(invalidTopology.body.error).toBe("Alert geometry is invalid or empty.");
+
     const created = await request(app).post("/api/alerts").set("Authorization", `Bearer ${token}`).send({
       category: "Met",
       event: "Integration test flood",
