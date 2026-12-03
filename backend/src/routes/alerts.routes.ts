@@ -27,7 +27,7 @@ function isClosedRing(value: unknown): value is Ring {
   return Boolean(first && last && first.length === last.length && first.every((coordinate, index) => coordinate === last[index]));
 }
 function validPolygonCoordinates(value: unknown): boolean {
-  return Array.isArray(value) && value.length === 1 && isClosedRing(value[0]);
+  return Array.isArray(value) && value.length > 0 && value.every(isClosedRing);
 }
 function validMultiPolygonCoordinates(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0 && value.every(validPolygonCoordinates);
@@ -40,7 +40,7 @@ const polygonGeometrySchema = z.object({
   const valid = geometry.type === "Polygon"
     ? validPolygonCoordinates(geometry.coordinates)
     : validMultiPolygonCoordinates(geometry.coordinates);
-  if (!valid) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["coordinates"], message: "CAP polygons must contain one closed outer ring with at least four valid positions; interior rings are not supported." });
+  if (!valid) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["coordinates"], message: "Every polygon ring must be closed and contain at least four valid WGS 84 positions; PostGIS validates ring topology." });
 });
 
 const createAlertSchema = z.object({
@@ -87,7 +87,13 @@ const alertColumns = `
   urgency, severity, certainty, headline, description, instruction, web, contact,
   effective, onset, expires, area_desc
 `;
-const activePredicate = `status = 'Actual' AND msg_type IN ('Alert', 'Update') AND expires > NOW()`;
+const activePredicate = `status = 'Actual' AND msg_type IN ('Alert', 'Update') AND expires > NOW()
+  AND NOT EXISTS (
+    SELECT 1 FROM alerts AS cancellation
+    WHERE cancellation.msg_type = 'Cancel'
+      AND cancellation.cap_references = alerts.sender || ',' || alerts.cap_identifier || ',' ||
+        to_char(alerts.sent AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') || '+00:00'
+  )`;
 
 function parseBbox(raw: string): [number, number, number, number] | null {
   const values = raw.split(",").map(Number);
@@ -139,7 +145,7 @@ router.get("/:id/cap.xml", async (req, res, next) => {
   if (!z.string().uuid().safeParse(req.params.id).success) { res.status(400).json({ error: "Invalid alert ID." }); return; }
   try {
     const result = await pool.query<CapAlertRecord & { geometry: unknown }>(
-      `SELECT ${alertColumns}, ST_AsGeoJSON(geom)::json AS geometry FROM alerts WHERE id = $1 LIMIT 1`,
+      `SELECT ${alertColumns}, ST_AsGeoJSON(ST_TriangulatePolygon(geom))::json AS geometry FROM alerts WHERE id = $1 LIMIT 1`,
       [req.params.id],
     );
     const record = result.rows[0];
@@ -221,22 +227,77 @@ router.patch("/:id/cancel", authenticate, requireRole(["OPERATOR", "ADMIN"]), as
   if (!z.string().uuid().safeParse(req.params.id).success) { res.status(400).json({ error: "Invalid alert ID." }); return; }
   const client = await pool.connect().catch(next);
   if (!client) return;
+  const cancellationIdentifier = `urn:sentinelgrid:${randomUUID()}`;
+  const cancellationSent = new Date();
   try {
     await client.query("BEGIN");
-    const updated = await client.query<{ id: string; cap_identifier: string }>(
-      "UPDATE alerts SET msg_type = 'Cancel', updated_at = NOW() WHERE id = $1 AND msg_type IN ('Alert', 'Update') RETURNING id, cap_identifier",
-      [req.params.id],
+    const inserted = await client.query<{
+      id: string;
+      cap_identifier: string;
+      cap_references: string;
+      original_id: string;
+      original_cap_identifier: string;
+    }>(
+      `WITH original AS (
+         SELECT * FROM alerts
+         WHERE id = $1 AND msg_type IN ('Alert', 'Update')
+         FOR UPDATE
+       ),
+       cancelled AS (
+         INSERT INTO alerts (
+           cap_identifier, sender, sender_name, sent, status, msg_type, source_type, scope,
+           restriction, addresses, code, note, cap_references, incidents, category, event,
+           response_type, urgency, severity, certainty, headline, description, instruction,
+           web, contact, effective, onset, expires, area_desc, geom, created_by
+         )
+         SELECT
+           $2, original.sender, original.sender_name, $3, original.status, 'Cancel',
+           original.source_type, original.scope, original.restriction, original.addresses,
+           original.code, original.note,
+           original.sender || ',' || original.cap_identifier || ',' ||
+             to_char(original.sent AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') || '+00:00',
+           original.incidents, original.category, original.event, original.response_type,
+           original.urgency, original.severity, original.certainty, original.headline,
+           original.description, original.instruction, original.web, original.contact,
+           original.effective, original.onset, original.expires, original.area_desc,
+           original.geom, $4
+         FROM original
+         RETURNING id, cap_identifier, cap_references
+       )
+       SELECT cancelled.id, cancelled.cap_identifier, cancelled.cap_references,
+              original.id AS original_id,
+              original.cap_identifier AS original_cap_identifier
+       FROM cancelled CROSS JOIN original`,
+      [req.params.id, cancellationIdentifier, cancellationSent, req.auth!.id],
     );
-    const row = updated.rows[0];
-    if (!row) { await client.query("ROLLBACK"); res.status(404).json({ error: "Active alert not found." }); return; }
+    const row = inserted.rows[0];
+    if (!row) {
+      await client.query("ROLLBACK");
+      res.status(404).json({ error: "Active alert not found." });
+      return;
+    }
     await client.query(
       "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, details, ip_address, user_agent) VALUES ($1, 'ALERT_CANCELLED', 'alert', $2, $3::jsonb, $4, $5)",
-      [req.auth!.id, row.id, JSON.stringify({ capIdentifier: row.cap_identifier }), req.ip, req.get("user-agent")?.slice(0, 512) ?? null],
+      [req.auth!.id, row.id, JSON.stringify({
+        originalAlertId: row.original_id,
+        originalCapIdentifier: row.original_cap_identifier,
+        cancellationCapIdentifier: row.cap_identifier,
+        references: row.cap_references,
+      }), req.ip, req.get("user-agent")?.slice(0, 512) ?? null],
     );
     await client.query("COMMIT");
-    res.status(200).json({ id: row.id, msgType: "Cancel" });
-  } catch (error) { await client.query("ROLLBACK").catch(() => undefined); next(error); }
-  finally { client.release(); }
+    // Keep id pointing at the original alert for response compatibility; the new CAP Cancel
+    // message has its own cancellationId and can be exported through the existing CAP XML route.
+    res.status(200).json({
+      id: row.original_id,
+      cancellationId: row.id,
+      capIdentifier: row.cap_identifier,
+      msgType: "Cancel",
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    next(error);
+  } finally { client.release(); }
 });
 
 router.delete("/:id", authenticate, requireRole(["OPERATOR", "ADMIN"]), async (req, res, next) => {
