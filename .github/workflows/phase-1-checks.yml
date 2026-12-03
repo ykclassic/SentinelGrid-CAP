@@ -2,12 +2,12 @@ name: Phase 1 backend checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/phase-1-db]
     paths:
       - "backend/**"
       - ".github/workflows/phase-1-checks.yml"
   push:
-    branches: ["feat/phase-1-db"]
+    branches: ["feat/phase-1-db", "feat/phase-2-auth"]
     paths:
       - "backend/**"
       - ".github/workflows/phase-1-checks.yml"
@@ -32,6 +32,7 @@ jobs:
       DEMO_PUBLIC_EMAIL: public@example.invalid
       DEMO_PUBLIC_PASSWORD: ${{ secrets.DEMO_PUBLIC_PASSWORD }}
       NODE_ENV: test
+      JWT_SECRET: "ci-only-test-secret-not-for-deployment-0123456789abcdef"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -49,6 +50,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Authentication and RBAC tests
+        run: npm test
 
       - name: Run application database migration
         run: npm run db:migrate
