@@ -7,7 +7,7 @@ Phase 4 implements the first live provider specified by the project blueprint: t
 - Provider endpoint: `https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson` (overridable with `USGS_FEED_URL`, HTTPS only).
 - Only valid GeoJSON Point features with magnitude >= 4.5, finite WGS 84 coordinates, positive event timestamps, a stable provider event ID, and an HTTPS event URL are ingested.
 - Deterministic source identity: `source_type=USGS`, `source_event_id=<USGS feature id>`, `sender=earthquake.usgs.gov`, `cap_identifier=urn:usgs:earthquake:<feature id>`.
-- CAP mapping: category Geo, status Actual, message type Alert, scope Public, certainty Observed; severity and urgency use documented deterministic magnitude thresholds in `feedIngestor.ts`.
+- CAP mapping: category Geo, status Actual, message type Alert, scope Public, certainty Observed. Magnitude-to-severity thresholds are <5.0 Minor, 5.0–5.9 Moderate, 6.0–6.9 Severe, and >=7.0 Extreme; urgency is Immediate at >=6.5 and Expected below that. These are application display heuristics, not an official USGS or CAP risk classification.
 - Original provider feature JSON and event URL are retained for provenance.
 
 ## Spatial representation
