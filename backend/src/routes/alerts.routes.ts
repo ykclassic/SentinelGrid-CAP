@@ -4,7 +4,7 @@ import { z } from "zod";
 import { pool } from "../config/db";
 import { authenticate, requireRole } from "../middleware/auth";
 import { validateBody } from "../middleware/validate";
-import { serializeCap12, toAlertFeatureCollection, type CapAlertRecord } from "../services/capService";
+import { CapSerializationError, serializeCap12, toAlertFeatureCollection, type CapAlertRecord } from "../services/capService";
 
 const router = Router();
 const capCategories = ["Geo", "Met", "Safety", "Security", "Rescue", "Fire", "Health", "Env", "Transport", "Infra", "CBRNE", "Other"] as const;
@@ -27,10 +27,16 @@ function isClosedRing(value: unknown): value is Ring {
   return Boolean(first && last && first.length === last.length && first.every((coordinate, index) => coordinate === last[index]));
 }
 function validPolygonCoordinates(value: unknown): boolean {
-  return Array.isArray(value) && value.length > 0 && value.every(isClosedRing);
+  return Array.isArray(value) && value.length === 1 && isClosedRing(value[0]);
 }
 function validMultiPolygonCoordinates(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0 && value.every(validPolygonCoordinates);
+}
+function hasInteriorRings(geometry: { type: "Polygon" | "MultiPolygon"; coordinates: unknown }): boolean {
+  if (!Array.isArray(geometry.coordinates)) return false;
+  return geometry.type === "Polygon"
+    ? geometry.coordinates.length > 1
+    : geometry.coordinates.some((polygon) => Array.isArray(polygon) && polygon.length > 1);
 }
 
 const polygonGeometrySchema = z.object({
@@ -40,7 +46,11 @@ const polygonGeometrySchema = z.object({
   const valid = geometry.type === "Polygon"
     ? validPolygonCoordinates(geometry.coordinates)
     : validMultiPolygonCoordinates(geometry.coordinates);
-  if (!valid) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["coordinates"], message: "Every polygon ring must be closed and contain at least four valid WGS 84 positions; PostGIS validates ring topology." });
+  if (hasInteriorRings(geometry)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["coordinates"], message: "CAP v1.2 does not support polygon interior rings; alerts with holes cannot be published." });
+  } else if (!valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["coordinates"], message: "Every polygon must contain one closed ring with at least four valid WGS 84 positions; PostGIS validates ring topology." });
+  }
 });
 
 const createAlertSchema = z.object({
@@ -145,14 +155,20 @@ router.get("/:id/cap.xml", async (req, res, next) => {
   if (!z.string().uuid().safeParse(req.params.id).success) { res.status(400).json({ error: "Invalid alert ID." }); return; }
   try {
     const result = await pool.query<CapAlertRecord & { geometry: unknown }>(
-      `SELECT ${alertColumns}, ST_AsGeoJSON(\n        CASE WHEN EXISTS (\n          SELECT 1 FROM ST_Dump(geom) AS dumped\n          WHERE ST_NumInteriorRings(dumped.geom) > 0\n        ) THEN ST_TriangulatePolygon(geom) ELSE geom END\n      )::json AS geometry FROM alerts WHERE id = $1 LIMIT 1`,
+      `SELECT ${alertColumns}, ST_AsGeoJSON(geom)::json AS geometry FROM alerts WHERE id = $1 LIMIT 1`,
       [req.params.id],
     );
     const record = result.rows[0];
     if (!record) { res.status(404).json({ error: "Alert not found." }); return; }
     record.geometry = record.geometry as CapAlertRecord["geometry"];
     res.status(200).type("application/cap+xml").send(serializeCap12(record));
-  } catch (error) { next(error); }
+  } catch (error) {
+    if (error instanceof CapSerializationError) {
+      res.status(422).json({ error: error.message });
+      return;
+    }
+    next(error);
+  }
 });
 
 router.post("/check-location", validateBody(locationSchema), async (req, res, next) => {
