@@ -103,6 +103,22 @@ describe("USGS hazard-feed ingestion against disposable PostgreSQL/PostGIS", () 
     expect(capExport.text).toContain("Magnitude 5.2 earthquake");
     expect(() => validateCap12Xml(capExport.text)).not.toThrow();
 
+    const visibleInSpatialApi = await request(app).get("/api/alerts").query({
+      severity: "Moderate",
+      category: "Geo",
+      status: "Actual",
+      activeOnly: "true",
+      bbox: "29,29,31,31",
+    });
+    expect(visibleInSpatialApi.status).toBe(200);
+    expect(visibleInSpatialApi.body.features).toHaveLength(1);
+    expect(visibleInSpatialApi.body.features[0].properties.source_type).toBe("USGS");
+
+    const locationCheck = await request(app).post("/api/alerts/check-location").send({ lat: 30, lng: 30 });
+    expect(locationCheck.status).toBe(200);
+    expect(locationCheck.body.matches).toHaveLength(1);
+    expect(locationCheck.body.matches[0].properties.event).toBe("Test offshore event");
+
     const second = await request(app).post("/api/alerts/sync-feeds").set("Authorization", `Bearer ${token}`);
     expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect(second.body.inserted).toBe(0);
