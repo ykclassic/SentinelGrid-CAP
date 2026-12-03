@@ -1,6 +1,7 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import type { PoolClient } from "pg";
 import { pool } from "../config/db";
 import { authenticate } from "../middleware/auth";
 import { validateBody } from "../middleware/validate";
@@ -14,8 +15,8 @@ const loginSchema = z.object({ email: z.string().trim().email().max(254), passwo
 
 type UserRow = { id: string; email: string; role: "PUBLIC" | "OPERATOR" | "ADMIN"; password_hash: string; is_active: boolean };
 
-async function writeAuthAudit(action: "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "REGISTER_SUCCESS", actorId: string | null, req: import("express").Request): Promise<void> {
-  await pool.query(
+async function writeAuthAudit(action: "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "REGISTER_SUCCESS", actorId: string | null, req: import("express").Request, executor: Pick<PoolClient, "query"> = pool): Promise<void> {
+  await executor.query(
     "INSERT INTO audit_logs (actor_user_id, action, entity_type, ip_address, user_agent, details) VALUES ($1, $2, 'user', $3, $4, '{}'::jsonb)",
     [actorId, action, req.ip, req.get("user-agent")?.slice(0, 512) ?? null],
   );
@@ -24,21 +25,27 @@ async function writeAuthAudit(action: "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "REGIS
 router.post("/register", validateBody(registerSchema), async (req, res, next) => {
   const email = String(req.body.email).toLowerCase();
   const password = String(req.body.password);
+  const client = await pool.connect();
   try {
     const passwordHash = await bcrypt.hash(password, 12);
-    const result = await pool.query<{ id: string; email: string; role: "PUBLIC" }>(
+    await client.query("BEGIN");
+    const result = await client.query<{ id: string; email: string; role: "PUBLIC" }>(
       "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'PUBLIC') RETURNING id, email, role",
       [email, passwordHash],
     );
     const user = result.rows[0];
-    if (!user) { res.status(500).json({ error: "Unable to create account." }); return; }
-    await writeAuthAudit("REGISTER_SUCCESS", user.id, req);
+    if (!user) throw new Error("Unable to create account.");
+    await writeAuthAudit("REGISTER_SUCCESS", user.id, req, client);
+    await client.query("COMMIT");
     res.status(201).json({ user });
   } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
       res.status(409).json({ error: "An account with this email already exists." }); return;
     }
     next(error);
+  } finally {
+    client.release();
   }
 });
 
