@@ -40,7 +40,7 @@ export const env = {
 } as const;
 
 export function assertSecurityConfiguration(): void {
-  if (Buffer.byteLength(env.JWT_SECRET, "utf8") < 32) {
+  if (Buffer.byteLength(env.JWT_SECRET, "utf8") < 32 || /^(replace|change|your)_/i.test(env.JWT_SECRET)) {
     throw new Error("JWT_SECRET must contain at least 32 bytes of cryptographically random data.");
   }
 }
