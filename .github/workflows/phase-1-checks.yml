@@ -1,0 +1,156 @@
+name: Phase 1 backend checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/phase-1-checks.yml"
+  push:
+    branches: ["feat/phase-1-db"]
+    paths:
+      - "backend/**"
+      - ".github/workflows/phase-1-checks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Typecheck, build, migrate and seed
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: ${{ secrets.SENTINELGRID_DATABASE_URL }}
+      DB_SSL: "true"
+      DEMO_ADMIN_EMAIL: admin@example.invalid
+      DEMO_ADMIN_PASSWORD: ${{ secrets.DEMO_ADMIN_PASSWORD }}
+      DEMO_OPERATOR_EMAIL: operator@example.invalid
+      DEMO_OPERATOR_PASSWORD: ${{ secrets.DEMO_OPERATOR_PASSWORD }}
+      DEMO_PUBLIC_EMAIL: public@example.invalid
+      DEMO_PUBLIC_PASSWORD: ${{ secrets.DEMO_PUBLIC_PASSWORD }}
+      NODE_ENV: test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Run application database migration
+        run: npm run db:migrate
+
+      - name: Run application seed
+        run: npm run db:seed
+
+      - name: Install PostgreSQL client
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Verify database acceptance criteria
+        working-directory: .
+        run: |
+          psql "$DATABASE_URL" --no-psqlrc --set=ON_ERROR_STOP=1 <<'SQL'
+          SELECT PostGIS_Full_Version();
+
+          DO $verify$
+          DECLARE
+            admin_count integer;
+            operator_count integer;
+            public_count integer;
+            exercise_count integer;
+            gist_count integer;
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_extension WHERE extname = 'postgis'
+            ) THEN
+              RAISE EXCEPTION 'PostGIS extension is not installed';
+            END IF;
+
+            SELECT count(*) INTO admin_count
+            FROM users
+            WHERE email = 'admin@example.invalid' AND role = 'ADMIN';
+
+            SELECT count(*) INTO operator_count
+            FROM users
+            WHERE email = 'operator@example.invalid' AND role = 'OPERATOR';
+
+            SELECT count(*) INTO public_count
+            FROM users
+            WHERE email = 'public@example.invalid' AND role = 'PUBLIC';
+
+            IF admin_count <> 1 OR operator_count <> 1 OR public_count <> 1 THEN
+              RAISE EXCEPTION
+                'Demo user verification failed (ADMIN %, OPERATOR %, PUBLIC %)',
+                admin_count, operator_count, public_count;
+            END IF;
+
+            SELECT count(*) INTO exercise_count
+            FROM alerts
+            WHERE sender = 'sentinelgrid.example.invalid'
+              AND cap_identifier IN (
+                'urn:sentinelgrid:demo:flood-exercise-001',
+                'urn:sentinelgrid:demo:storm-exercise-002'
+              )
+              AND status = 'Exercise'
+              AND source_type = 'OPERATOR'
+              AND headline LIKE 'EXERCISE ONLY%';
+
+            IF exercise_count <> 2 THEN
+              RAISE EXCEPTION 'Expected 2 synthetic Exercise alerts, found %', exercise_count;
+            END IF;
+
+            SELECT count(*) INTO gist_count
+            FROM pg_indexes
+            WHERE schemaname = 'public'
+              AND tablename = 'alerts'
+              AND indexname = 'alerts_geom_gist_idx'
+              AND indexdef ILIKE '%USING gist%';
+
+            IF gist_count <> 1 THEN
+              RAISE EXCEPTION 'Expected alerts_geom_gist_idx GIST index, found %', gist_count;
+            END IF;
+
+            RAISE NOTICE
+              'Phase 1 database verification passed: PostGIS, 3 demo roles, 2 Exercise alerts, GIST index.';
+          END
+          $verify$;
+
+          SELECT role, count(*)
+          FROM users
+          WHERE email IN (
+            'admin@example.invalid',
+            'operator@example.invalid',
+            'public@example.invalid'
+          )
+          GROUP BY role
+          ORDER BY role;
+
+          SELECT status, source_type, count(*)
+          FROM alerts
+          WHERE sender = 'sentinelgrid.example.invalid'
+            AND cap_identifier LIKE 'urn:sentinelgrid:demo:%'
+          GROUP BY status, source_type
+          ORDER BY status, source_type;
+
+          SELECT indexname
+          FROM pg_indexes
+          WHERE schemaname = 'public'
+            AND tablename = 'alerts'
+            AND indexname = 'alerts_geom_gist_idx';
+          SQL
