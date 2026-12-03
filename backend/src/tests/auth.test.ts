@@ -56,7 +56,7 @@ describe("JWT authentication and role authorization", () => {
 });
 
 describe("Authentication HTTP routes", () => {
-  beforeEach(() => dbQuery.mockReset());
+  beforeEach(() => { dbQuery.mockReset(); mockClientQuery.mockReset(); mockConnect.mockReset().mockResolvedValue({ query: mockClientQuery, release: mockRelease } as never); mockRelease.mockReset(); });
 
   it("rejects role elevation during public registration", async () => {
     const response = await request(app).post("/api/auth/register").send({
@@ -129,8 +129,8 @@ describe("Authentication HTTP routes", () => {
 
 
 describe("HTTP security boundary behavior", () => {
-  beforeEach(() => dbQuery.mockReset());
-  beforeEach(() => dbQuery.mockReset());
+  beforeEach(() => { dbQuery.mockReset(); mockClientQuery.mockReset(); mockConnect.mockReset().mockResolvedValue({ query: mockClientQuery, release: mockRelease } as never); mockRelease.mockReset(); });
+  beforeEach(() => { dbQuery.mockReset(); mockClientQuery.mockReset(); mockConnect.mockReset().mockResolvedValue({ query: mockClientQuery, release: mockRelease } as never); mockRelease.mockReset(); });
   it("rejects login passwords exceeding bcrypt's 72-byte limit", async () => {
     const response = await request(app).post("/api/auth/login").send({
       email: "user@example.invalid",
