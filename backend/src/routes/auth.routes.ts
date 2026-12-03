@@ -10,7 +10,7 @@ const router = Router();
 const DUMMY_BCRYPT_HASH = bcrypt.hashSync("sentinelgrid-dummy-password", 12);
 const passwordSchema = z.string().min(12).refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must not exceed 72 UTF-8 bytes.");
 const registerSchema = z.object({ email: z.string().trim().email().max(254), password: passwordSchema }).strict();
-const loginSchema = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).max(72) }).strict();
+const loginSchema = z.object({ email: z.string().trim().email().max(254), password: z.string().min(1).refine((value) => Buffer.byteLength(value, "utf8") <= 72, "Password must not exceed 72 UTF-8 bytes.") }).strict();
 
 type UserRow = { id: string; email: string; role: "PUBLIC" | "OPERATOR" | "ADMIN"; password_hash: string; is_active: boolean };
 
