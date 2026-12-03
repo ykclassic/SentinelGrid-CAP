@@ -27,8 +27,8 @@ router.post("/register", validateBody(registerSchema), async (req, res, next) =>
   const password = String(req.body.password);
   let client: PoolClient | undefined;
   try {
-    client = await pool.connect();
     const passwordHash = await bcrypt.hash(password, 12);
+    client = await pool.connect();
     await client.query("BEGIN");
     const result = await client.query<{ id: string; email: string; role: "PUBLIC" }>(
       "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'PUBLIC') RETURNING id, email, role",
