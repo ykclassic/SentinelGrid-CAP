@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
-import type { PoolClient } from "pg";
 import { pool } from "../config/db";
 import { authenticate, requireRole } from "../middleware/auth";
 import { validateBody } from "../middleware/validate";
