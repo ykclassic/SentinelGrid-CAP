@@ -1,4 +1,4 @@
-name: Phase 1 backend checks
+name: SentinelGrid backend checks
 
 on:
   pull_request:
@@ -17,20 +17,34 @@ permissions:
 
 jobs:
   backend:
-    name: Typecheck, build, migrate and seed
+    name: Typecheck, build, migrate and seed (disposable PostGIS)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sentinelgrid_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sentinelgrid_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
     env:
-      DATABASE_URL: ${{ secrets.SENTINELGRID_DATABASE_URL }}
-      DB_SSL: "true"
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sentinelgrid_ci
+      DB_SSL: "false"
       DEMO_ADMIN_EMAIL: admin@example.invalid
-      DEMO_ADMIN_PASSWORD: ${{ secrets.DEMO_ADMIN_PASSWORD }}
+      DEMO_ADMIN_PASSWORD: ci-demo-admin-password-123
       DEMO_OPERATOR_EMAIL: operator@example.invalid
-      DEMO_OPERATOR_PASSWORD: ${{ secrets.DEMO_OPERATOR_PASSWORD }}
+      DEMO_OPERATOR_PASSWORD: ci-demo-operator-password-123
       DEMO_PUBLIC_EMAIL: public@example.invalid
-      DEMO_PUBLIC_PASSWORD: ${{ secrets.DEMO_PUBLIC_PASSWORD }}
+      DEMO_PUBLIC_PASSWORD: ci-demo-public-password-123
       NODE_ENV: test
       JWT_SECRET: "ci-only-test-secret-not-for-deployment-0123456789abcdef"
     steps:
@@ -162,7 +176,6 @@ jobs:
   auth-integration:
     name: Disposable PostgreSQL authentication integration
     runs-on: ubuntu-latest
-    needs: backend
     services:
       postgres:
         image: postgis/postgis:16-3.4
