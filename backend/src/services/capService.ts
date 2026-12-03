@@ -1,4 +1,11 @@
-import type { Feature, FeatureCollection, Geometry, Polygon, MultiPolygon } from "geojson";
+type Position = number[];
+type Geometry =
+  | { type: "Point"; coordinates: Position }
+  | { type: "Polygon"; coordinates: Position[][] }
+  | { type: "MultiPolygon"; coordinates: Position[][][] }
+  | { type: "LineString"; coordinates: Position[] }
+  | { type: "MultiLineString"; coordinates: Position[][] }
+  | { type: "GeometryCollection"; geometries: Geometry[] };
 
 export interface CapAlertRecord {
   id: string;
@@ -46,19 +53,17 @@ const element = (name: string, value: unknown): string =>
 const listElements = (name: string, values: string[]): string =>
   values.map((value) => element(name, value)).join("");
 
-function coordinatePairs(geometry: Geometry): string[] {
-  const polygons: (Polygon | MultiPolygon)[] = geometry.type === "Polygon" || geometry.type === "MultiPolygon"
-    ? [geometry as Polygon | MultiPolygon]
-    : [];
-  const rings = polygons.flatMap((polygon) =>
-    polygon.type === "Polygon" ? polygon.coordinates : polygon.coordinates.flat(),
-  );
-  return rings.map((ring) => ring.map((position) => `${position[0]},${position[1]}`).join(" "));
+function outerBoundaryRings(geometry: Geometry): Position[][] {
+  if (geometry.type === "Polygon") return [geometry.coordinates[0] ?? []];
+  if (geometry.type === "MultiPolygon") return geometry.coordinates.map((polygon) => polygon[0] ?? []);
+  return [];
 }
 
 function buildArea(record: CapAlertRecord): string {
-  const polygons = coordinatePairs(record.geometry);
-  const polygonXml = polygons.map((coordinates) => element("polygon", coordinates)).join("");
+  const polygonXml = outerBoundaryRings(record.geometry)
+    .filter((ring) => ring.length >= 4)
+    .map((ring) => element("polygon", ring.map((position) => `${position[0]},${position[1]}`).join(" ")))
+    .join("");
   return `<area>${element("areaDesc", record.area_desc)}${polygonXml}</area>`;
 }
 
@@ -69,7 +74,7 @@ export function serializeCap12(record: CapAlertRecord): string {
     element("language", "en-US"),
     listElements("category", [record.category]),
     element("event", record.event),
-    element("responseType", record.response_type[0] ?? "Monitor"),
+    listElements("responseType", record.response_type.length ? record.response_type : ["Monitor"]),
     element("urgency", record.urgency),
     element("severity", record.severity),
     element("certainty", record.certainty),
@@ -93,7 +98,6 @@ export function serializeCap12(record: CapAlertRecord): string {
     element("sent", sent),
     element("status", record.status),
     element("msgType", record.msg_type),
-    element("source", record.sender_name),
     element("scope", record.scope),
     element("restriction", record.restriction),
     element("addresses", record.addresses),
@@ -107,12 +111,17 @@ export function serializeCap12(record: CapAlertRecord): string {
 }
 
 /** Return a GeoJSON FeatureCollection from rows already converted by PostGIS. */
-export function toAlertFeatureCollection(rows: Array<Record<string, unknown>>): FeatureCollection {
-  const features: Feature[] = rows.map((row) => ({
-    type: "Feature",
-    id: String(row.id),
-    geometry: row.geometry as Geometry,
-    properties: Object.fromEntries(Object.entries(row).filter(([key]) => key !== "geometry")),
-  }));
-  return { type: "FeatureCollection", features };
+export function toAlertFeatureCollection(rows: Array<Record<string, unknown>>): {
+  type: "FeatureCollection";
+  features: Array<{ type: "Feature"; id: string; geometry: Geometry; properties: Record<string, unknown> }>;
+} {
+  return {
+    type: "FeatureCollection",
+    features: rows.map((row) => ({
+      type: "Feature",
+      id: String(row.id),
+      geometry: row.geometry as Geometry,
+      properties: Object.fromEntries(Object.entries(row).filter(([key]) => key !== "geometry")),
+    })),
+  };
 }
