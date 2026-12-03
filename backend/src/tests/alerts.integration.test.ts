@@ -141,8 +141,17 @@ describe("spatial alert API against disposable PostgreSQL/PostGIS", () => {
     const cancellationCap = await request(app).get(`/api/alerts/${cancelled.body.cancellationId}/cap.xml`);
     expect(cancellationCap.status).toBe(200);
     expect(cancellationCap.text).toContain("<msgType>Cancel</msgType>");
-    expect(cancellationCap.text).toContain(`<references>${capReferencesFromOriginal(original!.sender, original!.cap_identifier, original!.sent)}</references>`);
+    const expectedReferences = capReferencesFromOriginal(original!.sender, original!.cap_identifier, original!.sent);
+    expect(cancellationCap.text).toContain(`<references>${expectedReferences}</references>`);
     expect(() => validateCap12Xml(cancellationCap.text)).not.toThrow();
+
+    const cancellationAudit = await pool.query<{ action: string; details: Record<string, unknown> }>(
+      "SELECT action, details FROM audit_logs WHERE entity_type = 'alert' AND entity_id = $1 AND action = 'ALERT_CANCELLED'",
+      [cancelled.body.cancellationId],
+    );
+    expect(cancellationAudit.rows).toHaveLength(1);
+    expect(cancellationAudit.rows[0]?.details.originalAlertId).toBe(alertIds[0]);
+    expect(cancellationAudit.rows[0]?.details.references).toBe(expectedReferences);
 
     const afterCancel = await request(app).post("/api/alerts/check-location").send({ lat: 6.43, lng: 3.34 });
     expect(afterCancel.body.matches).toHaveLength(0);
