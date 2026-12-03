@@ -48,7 +48,7 @@ describe("USGS hazard-feed ingestion against disposable PostgreSQL/PostGIS", () 
     expect(login.status).toBe(200);
     token = login.body.accessToken as string;
 
-    fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(feedPayload), {
+    fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify(feedPayload), {
       status: 200,
       headers: { "content-type": "application/geo+json" },
     }));
@@ -97,7 +97,7 @@ describe("USGS hazard-feed ingestion against disposable PostgreSQL/PostGIS", () 
     expect(Number(event.rows[0]?.area_sq_km)).toBeGreaterThan(0);
 
     const second = await request(app).post("/api/alerts/sync-feeds").set("Authorization", `Bearer ${token}`);
-    expect(second.status).toBe(200);
+    expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect(second.body.inserted).toBe(0);
     expect(second.body.updated).toBe(0);
     expect(second.body.unchanged).toBe(1);
