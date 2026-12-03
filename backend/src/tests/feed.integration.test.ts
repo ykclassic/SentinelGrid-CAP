@@ -26,7 +26,7 @@ const feedPayload = {
         updated: eventTime + 60_000,
         url: "https://earthquake.usgs.gov/earthquakes/eventpage/us7000test1",
       },
-      geometry: { type: "Point", coordinates: [3.4, 6.4, 10] },
+      geometry: { type: "Point", coordinates: [30, 30, 10] },
       id: "us7000test1",
     },
     {
@@ -60,7 +60,7 @@ describe("USGS hazard-feed ingestion against disposable PostgreSQL/PostGIS", () 
     expect(unauthorized.status).toBe(401);
 
     const first = await request(app).post("/api/alerts/sync-feeds").set("Authorization", `Bearer ${token}`);
-    expect(first.status).toBe(200);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
     expect(first.body.source).toBe("USGS");
     expect(first.body.fetched).toBe(2);
     expect(first.body.inserted).toBe(1);
