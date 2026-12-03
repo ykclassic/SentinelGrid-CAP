@@ -25,8 +25,9 @@ async function writeAuthAudit(action: "LOGIN_SUCCESS" | "LOGIN_FAILURE" | "REGIS
 router.post("/register", validateBody(registerSchema), async (req, res, next) => {
   const email = String(req.body.email).toLowerCase();
   const password = String(req.body.password);
-  const client = await pool.connect();
+  let client: PoolClient | undefined;
   try {
+    client = await pool.connect();
     const passwordHash = await bcrypt.hash(password, 12);
     await client.query("BEGIN");
     const result = await client.query<{ id: string; email: string; role: "PUBLIC" }>(
@@ -39,13 +40,13 @@ router.post("/register", validateBody(registerSchema), async (req, res, next) =>
     await client.query("COMMIT");
     res.status(201).json({ user });
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
+    if (client) await client.query("ROLLBACK").catch(() => undefined);
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
       res.status(409).json({ error: "An account with this email already exists." }); return;
     }
     next(error);
   } finally {
-    client.release();
+    client?.release();
   }
 });
 
