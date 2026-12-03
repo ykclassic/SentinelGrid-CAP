@@ -12,7 +12,7 @@
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
     "test": "vitest run src/tests/auth.test.ts",
-    "test:integration": "vitest run src/tests/auth.integration.test.ts"
+    "test:integration": "vitest run src/tests/auth.integration.test.ts src/tests/alerts.integration.test.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -23,7 +23,8 @@
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.0.0",
-    "jsonwebtoken": "^9.0.2"
+    "jsonwebtoken": "^9.0.2",
+    "libxmljs2": "^0.35.0"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
