@@ -9,7 +9,7 @@ import { errorHandler } from "./middleware/errorHandler";
 export const app = express();
 const allowedOrigins = new Set<string>(env.CORS_ORIGINS);
 app.disable("x-powered-by");
-app.set("trust proxy", 1);
+app.set("trust proxy", env.TRUST_PROXY_HOPS);
 app.use(helmet());
 app.use(cors({
   origin(origin, callback) {
