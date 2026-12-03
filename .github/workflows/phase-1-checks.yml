@@ -93,6 +93,8 @@ jobs:
             public_count integer;
             exercise_count integer;
             gist_count integer;
+            feed_run_table_count integer;
+            live_feed_count integer;
           BEGIN
             IF NOT EXISTS (
               SELECT 1 FROM pg_extension WHERE extname = 'postgis'
@@ -142,6 +144,22 @@ jobs:
 
             IF gist_count <> 1 THEN
               RAISE EXCEPTION 'Expected alerts_geom_gist_idx GIST index, found %', gist_count;
+            END IF;
+
+            SELECT count(*) INTO feed_run_table_count
+            FROM pg_class
+            WHERE oid = to_regclass('public.feed_sync_runs') AND relkind = 'r';
+
+            IF feed_run_table_count <> 1 THEN
+              RAISE EXCEPTION 'Expected feed_sync_runs table to be installed';
+            END IF;
+
+            SELECT count(*) INTO live_feed_count
+            FROM alerts
+            WHERE source_type IN ('USGS', 'NOAA_CAP');
+
+            IF live_feed_count <> 0 THEN
+              RAISE EXCEPTION 'Seed step must not create live feed alerts; found %', live_feed_count;
             END IF;
 
             RAISE NOTICE
