@@ -23,10 +23,18 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     res.status(401).json({ error: "Invalid or expired access token." });
     return;
   }
+
+  let subject: string;
   try {
-    const claims = verifyAccessToken(token);
+    subject = verifyAccessToken(token).sub;
+  } catch {
+    res.status(401).json({ error: "Invalid or expired access token." });
+    return;
+  }
+
+  try {
     const result = await pool.query<{ id: string; email: string; role: string; is_active: boolean }>(
-      "SELECT id, email, role, is_active FROM users WHERE id = $1 LIMIT 1", [claims.sub],
+      "SELECT id, email, role, is_active FROM users WHERE id = $1 LIMIT 1", [subject],
     );
     const user = result.rows[0];
     if (!user || !user.is_active || !validRoles.has(user.role as UserRole)) {
@@ -35,8 +43,8 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     }
     req.auth = { id: user.id, email: user.email, role: user.role as UserRole };
     next();
-  } catch {
-    res.status(401).json({ error: "Invalid or expired access token." });
+  } catch (error) {
+    next(error);
   }
 }
 
