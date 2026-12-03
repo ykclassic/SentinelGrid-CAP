@@ -12,7 +12,7 @@
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
     "test": "vitest run src/tests/auth.test.ts",
-    "test:integration": "vitest run src/tests/auth.integration.test.ts"
+    "test:integration": "vitest run src/tests/auth.integration.test.ts src/tests/alerts.integration.test.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -38,7 +38,5 @@
     "supertest": "^7.0.0",
     "vitest": "^2.1.8"
   },
-  "engines": {
-    "node": ">=20"
-  }
+  "engines": { "node": ">=20" }
 }
