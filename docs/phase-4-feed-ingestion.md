@@ -17,7 +17,7 @@ USGS provides a point epicentre. The service creates a geography-aware PostGIS b
 - Manual: `POST /api/alerts/sync-feeds`, authenticated and restricted to OPERATOR/ADMIN.
 - Scheduled: node-cron in the API process, UTC, default every five minutes.
 - Scheduler is disabled unless `FEED_INGESTION_ENABLED=true`.
-- A PostgreSQL advisory lock prevents concurrent runs across API replicas.
+- A transaction-scoped PostgreSQL advisory lock serializes database persistence across API replicas and is compatible with Neon transaction pooling. Concurrent callers may fetch in parallel, but only one can commit ingestion writes at a time.
 - Requests have a bounded timeout. Transport, HTTP, and malformed-feed failures are surfaced and recorded; invalid individual features are skipped.
 - Each execution is stored in `feed_sync_runs` and recorded in `audit_logs`.
 - Event upserts use the existing partial unique index on `(source_type, source_event_id)`. Unchanged payloads are not rewritten.
