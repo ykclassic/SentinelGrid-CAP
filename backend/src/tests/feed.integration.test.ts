@@ -174,8 +174,8 @@ describe("USGS hazard-feed ingestion against disposable PostgreSQL/PostGIS", () 
     );
     expect(Number(seedRows.rows[0]?.count)).toBe(2);
 
-    const runs = await pool.query<{ status: string; inserted_count: number; unchanged_count: number }>(
-      "SELECT status, inserted_count, unchanged_count FROM feed_sync_runs WHERE id = ANY($1::uuid[]) ORDER BY started_at",
+    const runs = await pool.query<{ status: string; inserted_count: number; updated_count: number; unchanged_count: number }>(
+      "SELECT status, inserted_count, updated_count, unchanged_count FROM feed_sync_runs WHERE id = ANY($1::uuid[]) ORDER BY array_position($1::uuid[], id)",
       [runIds],
     );
     expect(runs.rows).toHaveLength(3);
