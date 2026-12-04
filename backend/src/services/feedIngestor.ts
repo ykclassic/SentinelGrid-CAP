@@ -60,21 +60,21 @@ function parseFeature(value: unknown): UsgsFeature | null {
   const geometry = value.geometry;
   if (!isRecord(properties) || !isRecord(geometry) || geometry.type !== "Point") return null;
   const coordinates = geometry.coordinates;
-  if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
+  if (!Array.isArray(coordinates) || (coordinates.length !== 2 && coordinates.length !== 3)) return null;
   const [longitude, latitude, depthKm] = coordinates;
   const magnitude = properties.mag;
   const eventTime = properties.time;
   const updatedTime = properties.updated;
   const place = properties.place;
   const url = properties.url;
-  if (typeof magnitude !== "number" || !Number.isFinite(magnitude) || magnitude < MIN_MAGNITUDE ||
-      typeof eventTime !== "number" || !Number.isFinite(eventTime) || eventTime <= 0 ||
-      (updatedTime !== undefined && (typeof updatedTime !== "number" || !Number.isFinite(updatedTime) || updatedTime <= 0)) ||
+  if (typeof magnitude !== "number" || !Number.isFinite(magnitude) || magnitude < MIN_MAGNITUDE || magnitude > 10 ||
+      typeof eventTime !== "number" || !Number.isFinite(eventTime) || eventTime <= 0 || !Number.isFinite(new Date(eventTime).getTime()) ||
+      (updatedTime !== undefined && (typeof updatedTime !== "number" || !Number.isFinite(updatedTime) || updatedTime <= 0 || !Number.isFinite(new Date(updatedTime).getTime()))) ||
       typeof place !== "string" || !place.trim() ||
       typeof url !== "string" || !url.startsWith("https://") ||
       typeof longitude !== "number" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
       typeof latitude !== "number" || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
-      (depthKm !== undefined && (typeof depthKm !== "number" || !Number.isFinite(depthKm)))) return null;
+      (depthKm !== undefined && (typeof depthKm !== "number" || !Number.isFinite(depthKm) || depthKm < -10 || depthKm > 1000))) return null;
 
   return {
     type: "Feature",
@@ -104,14 +104,9 @@ function urgencyForMagnitude(magnitude: number): "Expected" | "Immediate" {
 export async function syncUsgsEarthquakeFeed(options: { fetchImpl?: typeof fetch; triggeredByUserId?: string } = {}): Promise<FeedSyncResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const client = await pool.connect();
-  let lockAcquired = false;
   let runId: string | undefined;
 
   try {
-    const lock = await client.query<{ acquired: boolean }>("SELECT pg_try_advisory_lock($1) AS acquired", [FEED_LOCK_KEY]);
-    lockAcquired = lock.rows[0]?.acquired === true;
-    if (!lockAcquired) throw new FeedSyncInProgressError();
-
     runId = randomUUID();
     await client.query(
       "INSERT INTO feed_sync_runs (id, source_type, status, triggered_by_user_id, started_at) VALUES ($1, 'USGS', 'RUNNING', $2, NOW())",
@@ -147,6 +142,10 @@ export async function syncUsgsEarthquakeFeed(options: { fetchImpl?: typeof fetch
 
     await client.query("BEGIN");
     try {
+      // Transaction-scoped advisory locks work with Neon transaction pooling.
+      const lock = await client.query<{ acquired: boolean }>("SELECT pg_try_advisory_xact_lock($1) AS acquired", [FEED_LOCK_KEY]);
+      if (lock.rows[0]?.acquired !== true) throw new FeedSyncInProgressError();
+
       for (const feature of accepted) {
         const [longitude, latitude, depthKm] = feature.geometry.coordinates;
         const magnitude = feature.properties.mag;
@@ -228,7 +227,9 @@ export async function syncUsgsEarthquakeFeed(options: { fetchImpl?: typeof fetch
     return { runId, source: "USGS", status: "SUCCEEDED", fetched: feed.features.length, inserted, updated, unchanged, skipped };
   } catch (error) {
     if (runId) {
-      const message = error instanceof FeedProviderError ? error.message : "Hazard-feed synchronization failed.";
+      const message = error instanceof FeedProviderError || error instanceof FeedSyncInProgressError
+        ? error.message
+        : "Hazard-feed synchronization failed.";
       await client.query(
         "UPDATE feed_sync_runs SET status = 'FAILED', finished_at = NOW(), error_summary = $2 WHERE id = $1",
         [runId, message],
@@ -240,7 +241,6 @@ export async function syncUsgsEarthquakeFeed(options: { fetchImpl?: typeof fetch
     }
     throw error;
   } finally {
-    if (lockAcquired) await client.query("SELECT pg_advisory_unlock($1)", [FEED_LOCK_KEY]).catch(() => undefined);
     client.release();
   }
 }
