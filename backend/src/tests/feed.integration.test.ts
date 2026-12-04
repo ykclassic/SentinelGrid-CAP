@@ -203,6 +203,27 @@ describe("USGS hazard-feed ingestion against disposable PostgreSQL/PostGIS", () 
     expect(Number(count.rows[0]?.count)).toBe(1);
   });
 
+  it("uses a transaction-scoped advisory lock and rejects concurrent persistence", async () => {
+    const lockClient = await pool.connect();
+    try {
+      await lockClient.query("BEGIN");
+      await lockClient.query("SELECT pg_advisory_xact_lock($1)", [71420420261203]);
+      const response = await request(app).post("/api/alerts/sync-feeds")
+        .set("Authorization", `Bearer ${token}`);
+      expect(response.status).toBe(409);
+      const failedRun = await pool.query<{ id: string; status: string; error_summary: string }>(
+        "SELECT id, status, error_summary FROM feed_sync_runs WHERE triggered_by_user_id = $1 AND error_summary = 'A hazard-feed synchronization is already running.' ORDER BY started_at DESC LIMIT 1",
+        [userId],
+      );
+      expect(failedRun.rows).toHaveLength(1);
+      expect(failedRun.rows[0]?.status).toBe("FAILED");
+      runIds.push(failedRun.rows[0]!.id);
+    } finally {
+      await lockClient.query("ROLLBACK");
+      lockClient.release();
+    }
+  });
+
   it("does not allow PUBLIC users to trigger ingestion", async () => {
     const publicRegistration = await request(app).post("/api/auth/register").send({
       email: `feed-public-${randomUUID()}@example.invalid`,
