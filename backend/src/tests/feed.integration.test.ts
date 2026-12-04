@@ -36,6 +36,24 @@ const feedPayload = {
       geometry: { type: "Point", coordinates: [3.4, 96, 10] },
       id: "invalid-coordinate-event",
     },
+    {
+      type: "Feature",
+      properties: { mag: 5.0, place: "Invalid depth event", time: eventTime, url: "https://earthquake.usgs.gov/earthquakes/eventpage/invalid-depth" },
+      geometry: { type: "Point", coordinates: [3.4, 6.0, 1001] },
+      id: "invalid-depth-event",
+    },
+    {
+      type: "Feature",
+      properties: { mag: 11, place: "Invalid magnitude event", time: eventTime, url: "https://earthquake.usgs.gov/earthquakes/eventpage/invalid-mag" },
+      geometry: { type: "Point", coordinates: [3.4, 6.0] },
+      id: "invalid-magnitude-event",
+    },
+    {
+      type: "Feature",
+      properties: { mag: 5.0, place: "Missing coordinates event", time: eventTime, url: "https://earthquake.usgs.gov/earthquakes/eventpage/missing-coordinates" },
+      geometry: { type: "Point", coordinates: [] },
+      id: "missing-coordinates-event",
+    },
   ],
 };
 
@@ -63,9 +81,9 @@ describe("USGS hazard-feed ingestion against disposable PostgreSQL/PostGIS", () 
     const first = await request(app).post("/api/alerts/sync-feeds").set("Authorization", `Bearer ${token}`);
     expect(first.status, JSON.stringify(first.body)).toBe(200);
     expect(first.body.source).toBe("USGS");
-    expect(first.body.fetched).toBe(2);
+    expect(first.body.fetched).toBe(5);
     expect(first.body.inserted).toBe(1);
-    expect(first.body.skipped).toBe(1);
+    expect(first.body.skipped).toBe(4);
     runIds.push(first.body.runId as string);
 
     const event = await pool.query<{
@@ -124,21 +142,47 @@ describe("USGS hazard-feed ingestion against disposable PostgreSQL/PostGIS", () 
     expect(second.body.inserted).toBe(0);
     expect(second.body.updated).toBe(0);
     expect(second.body.unchanged).toBe(1);
-    expect(second.body.skipped).toBe(1);
+    expect(second.body.skipped).toBe(4);
     runIds.push(second.body.runId as string);
 
     const count = await pool.query<{ count: string }>(
       "SELECT count(*) FROM alerts WHERE source_type = 'USGS' AND source_event_id = 'us7000test1'",
     );
     expect(Number(count.rows[0]?.count)).toBe(1);
+
+    // A changed provider update must refresh the same source event, not insert a duplicate.
+    const primaryFeature = feedPayload.features[0]!;
+    primaryFeature.properties.mag = 5.6;
+    primaryFeature.properties.updated = eventTime + 120_000;
+    const third = await request(app).post("/api/alerts/sync-feeds").set("Authorization", `Bearer ${token}`);
+    expect(third.status, JSON.stringify(third.body)).toBe(200);
+    expect(third.body.inserted).toBe(0);
+    expect(third.body.updated).toBe(1);
+    expect(third.body.unchanged).toBe(0);
+    expect(third.body.skipped).toBe(4);
+    runIds.push(third.body.runId as string);
+
+    const refreshed = await pool.query<{ count: string; headline: string }>(
+      "SELECT count(*)::text AS count, max(headline) AS headline FROM alerts WHERE source_type = 'USGS' AND source_event_id = 'us7000test1'",
+    );
+    expect(Number(refreshed.rows[0]?.count)).toBe(1);
+    expect(refreshed.rows[0]?.headline).toContain("5.6");
+
+    // Seed Exercise rows must retain their source and status after live ingestion.
+    const seedRows = await pool.query<{ count: string }>(
+      "SELECT count(*) FROM alerts WHERE sender = 'sentinelgrid.example.invalid' AND status = 'Exercise' AND source_type = 'OPERATOR' AND headline LIKE 'EXERCISE ONLY%'",
+    );
+    expect(Number(seedRows.rows[0]?.count)).toBe(2);
+
     const runs = await pool.query<{ status: string; inserted_count: number; unchanged_count: number }>(
       "SELECT status, inserted_count, unchanged_count FROM feed_sync_runs WHERE id = ANY($1::uuid[]) ORDER BY started_at",
       [runIds],
     );
-    expect(runs.rows).toHaveLength(2);
+    expect(runs.rows).toHaveLength(3);
     expect(runs.rows.every((row) => row.status === "SUCCEEDED")).toBe(true);
     expect(runs.rows[0]?.inserted_count).toBe(1);
     expect(runs.rows[1]?.unchanged_count).toBe(1);
+    expect(runs.rows[2]?.updated_count).toBe(1);
   });
 
   it("records provider failures and returns a gateway error without inserting alerts", async () => {
