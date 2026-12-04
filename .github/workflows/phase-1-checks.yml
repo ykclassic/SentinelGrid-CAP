@@ -239,5 +239,8 @@ jobs:
       - name: Apply schema to disposable PostGIS database
         run: npm run db:migrate
 
+      - name: Seed synthetic Exercise fixtures
+        run: npm run db:seed
+
       - name: Run real-database authentication integration test
         run: npm run test:integration
