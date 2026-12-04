@@ -52,3 +52,15 @@ See [`docs/phase-2-security-review.md`](../docs/phase-2-security-review.md) for 
 
 ## Seed data warning
 The seed script creates demo accounts and two synthetic CAP Exercise alerts. They are not official warnings and must not be used in production.
+
+
+## Phase 4 USGS hazard-feed ingestion
+- The initial live provider is the public USGS M4.5+ past-day GeoJSON feed. No API key is required.
+- `POST /api/alerts/sync-feeds` is restricted to OPERATOR/ADMIN and fetches the configured feed on demand.
+- Set `FEED_INGESTION_ENABLED=true` to enable the UTC cron schedule (default `*/5 * * * *`). Scheduling is deliberately opt-in until the deployment owner verifies the desired cadence and hosting process model.
+- `USGS_FEED_URL`, `USGS_BUFFER_RADIUS_METERS`, and `FEED_REQUEST_TIMEOUT_MS` configure the feed endpoint, approximate display buffer (1–50 km), and bounded request timeout.
+- USGS event IDs map to deterministic CAP identifiers and the unique `(source_type, source_event_id)` index makes repeated syncs idempotent. Source URL and original event GeoJSON are retained in `source_url` and `raw_payload`.
+- Epicentre buffers are generated in PostGIS using geography-aware `ST_Buffer`. They are approximate display geometry only—not official impact boundaries or public authority determinations.
+- Each run is persisted in `feed_sync_runs` and audited. Invalid feed records are skipped; provider/transport failures mark the run failed. A transaction-scoped PostgreSQL advisory lock serializes ingestion writes across manual and scheduled syncs and is compatible with Neon transaction pooling.
+- Seeded Exercise alerts are not modified by ingestion. Ingested USGS records are Actual, source-attributed records; they do not imply institutional approval or confer warning authority.
+- Run `npm run test:integration` against a disposable PostgreSQL/PostGIS database to test RBAC, fixture ingestion, geometry creation, provenance and repeat-run deduplication without depending on the live USGS service.

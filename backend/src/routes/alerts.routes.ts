@@ -5,8 +5,26 @@ import { pool } from "../config/db";
 import { authenticate, requireRole } from "../middleware/auth";
 import { validateBody } from "../middleware/validate";
 import { CapSerializationError, serializeCap12, toAlertFeatureCollection, type CapAlertRecord } from "../services/capService";
+import { FeedProviderError, FeedSyncInProgressError, syncUsgsEarthquakeFeed } from "../services/feedIngestor";
 
 const router = Router();
+router.post("/sync-feeds", authenticate, requireRole(["OPERATOR", "ADMIN"]), async (req, res, next) => {
+  try {
+    const result = await syncUsgsEarthquakeFeed({ triggeredByUserId: req.auth!.id });
+    res.status(200).json(result);
+  } catch (error) {
+    if (error instanceof FeedSyncInProgressError) {
+      res.status(409).json({ error: error.message });
+      return;
+    }
+    if (error instanceof FeedProviderError) {
+      res.status(502).json({ error: error.message });
+      return;
+    }
+    next(error);
+  }
+});
+
 const capCategories = ["Geo", "Met", "Safety", "Security", "Rescue", "Fire", "Health", "Env", "Transport", "Infra", "CBRNE", "Other"] as const;
 const urgencies = ["Immediate", "Expected", "Future", "Past", "Unknown"] as const;
 const severities = ["Extreme", "Severe", "Moderate", "Minor", "Unknown"] as const;
@@ -92,7 +110,7 @@ const locationSchema = z.object({
 }).strict();
 
 const alertColumns = `
-  id, cap_identifier, sender, sender_name, sent, status, msg_type, scope, restriction,
+  id, cap_identifier, sender, sender_name, sent, status, msg_type, source_type, source_url, source_event_id, scope, restriction,
   addresses, code, note, cap_references, incidents, category, event, response_type,
   urgency, severity, certainty, headline, description, instruction, web, contact,
   effective, onset, expires, area_desc

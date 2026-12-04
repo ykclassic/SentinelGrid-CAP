@@ -27,6 +27,11 @@ const envSchema = z.object({
   AUTH_LOGIN_MAX_ATTEMPTS: positiveInteger(10),
   AUTH_REGISTER_WINDOW_MS: positiveInteger(3600000),
   AUTH_REGISTER_MAX_ATTEMPTS: positiveInteger(5),
+  FEED_INGESTION_ENABLED: booleanString,
+  FEED_SYNC_CRON: z.string().min(1).default("*/5 * * * *"),
+  USGS_FEED_URL: z.string().url().refine((value) => value.startsWith("https://"), "USGS_FEED_URL must use HTTPS").default("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson"),
+  USGS_BUFFER_RADIUS_METERS: z.coerce.number().int().min(1000).max(50000).default(10000),
+  FEED_REQUEST_TIMEOUT_MS: positiveInteger(10000),
 });
 const parsed = envSchema.safeParse(process.env);
 if (!parsed.success) {
@@ -36,6 +41,7 @@ if (!parsed.success) {
 export const env = {
   ...parsed.data,
   DB_SSL: parsed.data.DB_SSL === "true",
+  FEED_INGESTION_ENABLED: parsed.data.FEED_INGESTION_ENABLED === "true",
   CORS_ORIGINS: parsed.data.CORS_ORIGINS.split(",").map((origin) => origin.trim()).filter(Boolean),
 } as const;
 
